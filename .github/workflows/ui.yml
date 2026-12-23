@@ -1,0 +1,84 @@
+name: UI tests
+
+on:
+  push:
+    branches: [ci-ui]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: LoomUI tests of ${{ matrix.side }} on macOS
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            ref: 049ce340f10f09a18296f4dd732577fdc1bc74f7
+          - side: head
+            ref: dd5feaab22fc6215a78bf7ffcb79f42a68490d7a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: farmneft/Loom
+          ref: ${{ matrix.ref }}
+      - run: sudo xcode-select --switch /Applications/Xcode_26.2.app
+      - run: swift --version
+      - run: swift build --build-tests -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types
+      - name: Run the LoomUI tests
+        shell: bash
+        run: |
+          swift test --skip-build --filter 'LoomUITests|LoomUIPortableTests' -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types > ui.log 2>&1 || echo "tests failed"
+          grep -E "Executed [0-9]+ tests" ui.log | tail -3
+          grep -E "error: -\[|error: .*Tests\." ui.log | sed 's/^.*error: //' | cut -c1-240 | sort -u > failures.txt || true
+          cat failures.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-${{ matrix.side }}
+          path: |
+            ui.log
+            failures.txt
+
+  windows:
+    name: LoomDesktop tests of ${{ matrix.side }} on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            ref: 049ce340f10f09a18296f4dd732577fdc1bc74f7
+          - side: head
+            ref: dd5feaab22fc6215a78bf7ffcb79f42a68490d7a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: farmneft/Loom
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build
+        shell: bash
+        working-directory: Devkit/desktop
+        run: ./package.sh
+      - name: Test
+        shell: bash
+        run: |
+          export LOOM_HOST_LIBRARY=$(cygpath -m "$PWD/Devkit/desktop/dist/LoomDesktop")
+          export PATH="$PWD/Devkit/desktop/dist/LoomDesktop:$PATH"
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test --package-path Devkit/desktop -Xlinker /STACK:8388608 > desktop.log 2>&1 || echo "tests failed"
+          grep -E "Executed [0-9]+ tests" desktop.log | tail -2 || true
+          grep -E "error:" desktop.log | cut -c1-240 | sort -u | head -60 || true
+          tail -5 desktop.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ matrix.side }}
+          path: desktop.log
