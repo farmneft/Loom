@@ -154,11 +154,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             if event == "searchClear" {
                 requestCancel()
             } else if event == "searchFocus", !routeLoomEditor(.pointer) {
-                if state != .focus {
-                    change(state: .focus, animated: true)
-                } else if !isResponder {
-                    window?.makeFirstResponder(makeInput())
-                }
+                finish(model.activation(isResponder: isResponder))
             }
         }
         applyStyle()
@@ -205,9 +201,16 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     public var bareInsets: NSEdgeInsets? {
         didSet {
-            guard bareInsets?.left != oldValue?.left || bareInsets?.right != oldValue?.right || (bareInsets == nil) != (oldValue == nil) else { return }
-            if (bareInsets == nil) != (oldValue == nil) { applyStyle() } else { layoutParts(animated: false) }
+            switch LoomSearchFieldLayout.BareInsets.change(from: Self.layoutInsets(oldValue), to: Self.layoutInsets(bareInsets)) {
+            case .style: applyStyle()
+            case .layout: layoutParts(animated: false)
+            case nil: break
+            }
         }
+    }
+
+    private static func layoutInsets(_ insets: NSEdgeInsets?) -> LoomSearchFieldLayout.BareInsets? {
+        insets.map { .init(left: $0.left, right: $0.right) }
     }
 
     var isBare: Bool { bareInsets != nil }
@@ -437,7 +440,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     private var layout: LoomSearchFieldLayout {
         LoomSearchFieldLayout(size: bounds.size, placeholderSize: placeholderSize, searchImageSize: searchImageSize, clearSize: clearSize, tokensWidth: tokensWidth,
-                              alignsLeft: isLeftOriented || model.showsText, bareInsets: bareInsets.map { .init(left: $0.left, right: $0.right) })
+                              alignsLeft: isLeftOriented || model.showsText, bareInsets: Self.layoutInsets(bareInsets))
     }
 
     func clearFrame(scale: CGFloat) -> NSRect { layout.clearFrame(scale: scale) }
@@ -543,7 +546,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             guard let self, self.isResponder else { return }
             self.isResponder = false
             self.onResponder?(false)
-            if !self.lock, !self.routeLoomEditor(.resigned), self.isEmpty, self.state == .focus {
+            if !self.lock, !self.routeLoomEditor(.resigned), self.model.closesOnResign {
                 self.change(state: .none, animated: true)
             }
             self.report()
@@ -577,7 +580,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     }
 
     public func change(state: State, animated: Bool) {
-        guard state != self.state, !lock, isEnabled || state == .none else { return }
+        guard !lock, model.allowsChange(to: state, isEnabled: isEnabled) else { return }
         self.state = state
         loomStateChanging = true
         lock = true
@@ -706,14 +709,12 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     }
 
     private func moveVisually(_ input: NSTextView, command: Selector) -> Bool {
-        let right = command == #selector(NSResponder.moveRight(_:)) || command == #selector(NSResponder.moveRightAndModifySelection(_:))
-        guard right || command == #selector(NSResponder.moveLeft(_:)) || command == #selector(NSResponder.moveLeftAndModifySelection(_:)),
+        guard let caret = LoomSearchFieldCaretCommand(NSStringFromSelector(command)),
               !input.hasMarkedText(), input.selectedRanges.count == 1, let storage = input.textStorage else { return false }
         let full = NSRange(location: 0, length: storage.length)
         guard let line = LoomTextKitEditor.bidiLine(storage, range: full, full: full) else { return false }
-        let extending = command == #selector(NSResponder.moveLeftAndModifySelection(_:)) || command == #selector(NSResponder.moveRightAndModifySelection(_:))
-        let move = LoomSearchFieldCaretMove(from: input.selectedRange(), anchor: selectionAnchor, forward: right != line.rightToLeftBase, extending: extending) {
-            line.neighbor(of: $0, right: right, text: storage.string as NSString)
+        let move = LoomSearchFieldCaretMove(from: input.selectedRange(), anchor: selectionAnchor, forward: caret.isRight != line.rightToLeftBase, extending: caret.isExtending) {
+            line.neighbor(of: $0, right: caret.isRight, text: storage.string as NSString)
         }
         input.setSelectedRange(move.selection)
         selectionAnchor = move.anchor
@@ -757,7 +758,11 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     public func mouseUp(at p: NSPoint) {
         guard let pressedClear else { return }
         self.pressedClear = nil
-        switch model.release(at: p, pressedClear: pressedClear, isResponder: isResponder, in: layout, scale: scale) {
+        finish(model.release(at: p, pressedClear: pressedClear, isResponder: isResponder, in: layout, scale: scale))
+    }
+
+    private func finish(_ release: LoomSearchFieldModel.Release) {
+        switch release {
         case .ignore: break
         case .cancel: requestCancel()
         case .focus: change(state: .focus, animated: true)
@@ -986,9 +991,9 @@ final class LoomSingleLineEditor {
     }
 
     static func normalize(_ input: NSTextView) {
-        guard !input.hasMarkedText(), input.string.contains("\n") else { return }
+        guard !input.hasMarkedText(), let joined = LoomSearchFieldText.joiningLines(input.string) else { return }
         let selection = input.selectedRange()
-        input.string = input.string.replacingOccurrences(of: "\n", with: " ")
+        input.string = joined
         input.setSelectedRange(selection)
     }
 

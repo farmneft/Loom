@@ -29,6 +29,10 @@ public enum LoomSearchFieldText {
     public static func singleLine(_ text: String) -> String {
         text.trimmingCharacters(in: CharacterSet(charactersIn: "\n\r"))
     }
+
+    public static func joiningLines(_ text: String) -> String? {
+        text.contains("\n") ? text.replacingOccurrences(of: "\n", with: " ") : nil
+    }
 }
 
 public struct LoomSearchFieldReplacement: Equatable {
@@ -63,6 +67,21 @@ public struct LoomSearchFieldBinding: Equatable {
     public mutating func received(_ text: String, fieldText: String, state: LoomSearchFieldState, isResponder: Bool) -> (replaces: Bool, closes: Bool) {
         guard edited(text) else { return (false, false) }
         return (LoomSearchFieldText.query(fieldText) != text, text.isEmpty && !isResponder && state == .focus)
+    }
+}
+
+public struct LoomSearchFieldCaretCommand: Equatable {
+    public let isRight: Bool
+    public let isExtending: Bool
+
+    public init?(_ name: String) {
+        switch name {
+        case "moveLeft:": (isRight, isExtending) = (false, false)
+        case "moveRight:": (isRight, isExtending) = (true, false)
+        case "moveLeftAndModifySelection:": (isRight, isExtending) = (false, true)
+        case "moveRightAndModifySelection:": (isRight, isExtending) = (true, true)
+        default: return nil
+        }
     }
 }
 
@@ -119,6 +138,16 @@ public struct LoomSearchFieldModel: Equatable, Sendable {
     public var showsSpinner: Bool { isLoading && state == .focus && !isBare }
     public var showsClear: Bool { showsText && !showsSpinner && !isClearHidden }
     public var cancellation: Cancellation { hasText ? .clear : .close }
+    public var closesOnResign: Bool { isEmpty && state == .focus }
+
+    public func allowsChange(to next: LoomSearchFieldState, isEnabled: Bool) -> Bool {
+        next != state && (isEnabled || next == .none)
+    }
+
+    public func activation(isResponder: Bool) -> Release {
+        if state != .focus { return .focus }
+        return isResponder ? .ignore : .refocus
+    }
 
     public func pressesClear(at point: CGPoint, in layout: LoomSearchFieldLayout, scale: CGFloat) -> Bool {
         showsClear && layout.clearZone(scale: scale).contains(point)
@@ -128,8 +157,7 @@ public struct LoomSearchFieldModel: Equatable, Sendable {
         guard CGRect(origin: .zero, size: layout.size).contains(point) else { return .ignore }
         if showsSpinner, layout.spinnerFrame.contains(point) { return .cancel }
         if pressedClear, layout.clearZone(scale: scale).contains(point) { return .cancel }
-        if state != .focus { return .focus }
-        return isResponder ? .ignore : .refocus
+        return activation(isResponder: isResponder)
     }
 }
 
@@ -141,6 +169,16 @@ public struct LoomSearchFieldLayout: Equatable {
         public init(left: CGFloat, right: CGFloat) {
             self.left = left
             self.right = right
+        }
+
+        public enum Change: Equatable {
+            case style
+            case layout
+        }
+
+        public static func change(from old: BareInsets?, to new: BareInsets?) -> Change? {
+            guard old != new else { return nil }
+            return (old == nil) != (new == nil) ? .style : .layout
         }
     }
 

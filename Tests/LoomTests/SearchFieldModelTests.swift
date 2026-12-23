@@ -145,4 +145,53 @@ final class SearchFieldModelTests: XCTestCase {
         XCTAssertEqual(move(5, 0, forward: true, extending: true).selection, NSRange(location: 5, length: 0))
         XCTAssertEqual(move(0, 0, forward: false, extending: false).selection, NSRange(location: 0, length: 0))
     }
+
+    func testFieldOpensOnlyWhenEnabledAndAlwaysCloses() {
+        let closed = LoomSearchFieldModel(), open = LoomSearchFieldModel(state: .focus)
+        XCTAssertTrue(closed.allowsChange(to: .focus, isEnabled: true))
+        XCTAssertFalse(closed.allowsChange(to: .focus, isEnabled: false))
+        XCTAssertFalse(closed.allowsChange(to: .none, isEnabled: true))
+        XCTAssertTrue(open.allowsChange(to: .none, isEnabled: false))
+        XCTAssertFalse(open.allowsChange(to: .focus, isEnabled: true))
+    }
+
+    func testActivationFocusesThenRestoresTheResponder() {
+        XCTAssertEqual(LoomSearchFieldModel().activation(isResponder: true), .focus)
+        XCTAssertEqual(LoomSearchFieldModel(state: .focus).activation(isResponder: false), .refocus)
+        XCTAssertEqual(LoomSearchFieldModel(state: .focus).activation(isResponder: true), .ignore)
+    }
+
+    func testOnlyAnEmptyFocusedFieldClosesOnResign() {
+        XCTAssertTrue(LoomSearchFieldModel(state: .focus).closesOnResign)
+        XCTAssertFalse(LoomSearchFieldModel().closesOnResign)
+        XCTAssertFalse(LoomSearchFieldModel(state: .focus, hasText: true).closesOnResign)
+        XCTAssertFalse(LoomSearchFieldModel(state: .focus, hasTokens: true).closesOnResign)
+    }
+
+    func testBareInsetsRestyleWhenTheyAppearAndRelayoutWhenTheyChange() {
+        typealias Insets = LoomSearchFieldLayout.BareInsets
+        let insets = Insets(left: 8, right: 12)
+        XCTAssertNil(Insets.change(from: nil, to: nil))
+        XCTAssertNil(Insets.change(from: insets, to: insets))
+        XCTAssertEqual(Insets.change(from: nil, to: insets), .style)
+        XCTAssertEqual(Insets.change(from: insets, to: nil), .style)
+        XCTAssertEqual(Insets.change(from: insets, to: Insets(left: 8, right: 13)), .layout)
+    }
+
+    func testCaretCommandsNameTheirSideAndSelection() {
+        func sides(_ name: String) -> [Bool]? {
+            LoomSearchFieldCaretCommand(name).map { [$0.isRight, $0.isExtending] }
+        }
+        XCTAssertEqual(sides("moveLeft:"), [false, false])
+        XCTAssertEqual(sides("moveRight:"), [true, false])
+        XCTAssertEqual(sides("moveLeftAndModifySelection:"), [false, true])
+        XCTAssertEqual(sides("moveRightAndModifySelection:"), [true, true])
+        XCTAssertNil(sides("moveWordRight:"))
+        XCTAssertNil(sides("cancelOperation:"))
+    }
+
+    func testPastedLinesAreJoinedWithSpaces() {
+        XCTAssertNil(LoomSearchFieldText.joiningLines("one line"))
+        XCTAssertEqual(LoomSearchFieldText.joiningLines("one\ntwo\n"), "one two ")
+    }
 }
