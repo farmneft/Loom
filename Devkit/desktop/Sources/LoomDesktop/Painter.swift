@@ -431,7 +431,8 @@ final class Painter {
         }
         let stencil = s.mask.fields?["image"]?.asString.flatMap { images.picture($0) }
         let shader = e.kind == .rect && stencil == nil ? ShaderFill(s.shader) : nil
-        let gradient = shader == nil ? Self.gradient(s.gradient, bounds, palette) : nil
+        let moving = shader == nil && s.gradient != .null && shimmer(s.gradient, c, bounds, radii)
+        let gradient = shader == nil && !moving ? Self.gradient(s.gradient, bounds, palette) : nil
         #if os(Android)
         if let gradient, let tint = gradient.stops.first?.ink, gradient.stops.allSatisfy({ $0.ink == tint }),
            let parent = e.parent, parent.style.mask.asString == "content", parent.children.count == 2,
@@ -446,7 +447,7 @@ final class Painter {
             }
         }
         #endif
-        let ink = gradient == nil && shader == nil ? (shown?.fill ?? fill(e)).ink : nil
+        let ink = gradient == nil && shader == nil && !moving ? (shown?.fill ?? fill(e)).ink : nil
         let backdrop = s.desktopBackdrop
         if backdrop != .null, look == nil, !(e.kind == .segments && glassSegments(e) != nil) { surface(backdrop, c, bounds, radii) }
         if let ink, let mask = s.mask.fields, let id = stencil {

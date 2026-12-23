@@ -88,9 +88,13 @@ struct Canvas {
     }
 
     private func outline(_ r: CGRect, _ radii: Radii) {
+        loom_path_begin()
+        trace(r, radii)
+    }
+
+    private func trace(_ r: CGRect, _ radii: Radii) {
         let x0 = Double(r.minX), y0 = Double(r.minY), x1 = Double(r.maxX), y1 = Double(r.maxY)
         let k = 0.5522847498
-        loom_path_begin()
         move(x0 + radii.tl, y0)
         line(x1 - radii.tr, y0)
         if radii.tr > 0 { cubic(x1 - radii.tr * (1 - k), y0, x1, y0 + radii.tr * (1 - k), x1, y0 + radii.tr) }
@@ -185,6 +189,19 @@ struct Canvas {
             masked(area) { cut(clip.rect, clip.radii, ink, g?.moved(from: view, to: clip.rect), by: rest) }
             for edge in edges { masked(edge.intersection(area)) { cut(clip.rect, clip.radii, borderInk, by: rest) } }
         }
+    }
+
+    func snapped(_ position: Double, vertical: Bool) -> Double {
+        let origin = vertical ? t.ty : t.tx, factor = vertical ? t.d : t.a
+        guard t.isStraight else { return position }
+        return (((origin + position * factor) * GlassHost.scale).rounded() / GlassHost.scale - origin) / factor
+    }
+
+    func surround(_ rect: CGRect, _ radii: Radii, _ ink: Ink) {
+        guard !radii.isZero else { return }
+        outline(rect, Radii())
+        trace(rect, radii)
+        loom_path_fill(ink.faded(alpha).packed, true)
     }
 
     enum Rings {
