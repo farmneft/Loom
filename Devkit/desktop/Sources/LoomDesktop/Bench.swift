@@ -18,6 +18,7 @@ final class Bench: SceneStage {
         let frameMs: [Double]
         let wallMs: Double
         let processMs: Double
+        let uiThreadMs: Double?
         let megaCycles: Double?
         let megaInstructions: Double?
         let peakMegabytes: Double
@@ -41,6 +42,12 @@ final class Bench: SceneStage {
     private var usage = Usage()
     private var report: Report?
     private var footprints: [Double] = []
+    private var uiThreadMs: Double?
+    #if os(Windows)
+    private let uiThreadID = GetCurrentThreadId()
+    private var uiThreadStart: UInt64?
+    private var staysOnUIThread = true
+    #endif
 
     init(_ name: String, frames: Int, output: URL) throws {
         guard frames <= Int.max - Self.warmUp - Self.settle - SettledMemory.frames else { throw Failure("--frames is too large") }
@@ -60,6 +67,9 @@ final class Bench: SceneStage {
     func frame(_ scale: Double) {
         if !ticked { _ = tick() }
         ticked = false
+        #if os(Windows)
+        if (0..<frames).contains(index), GetCurrentThreadId() != uiThreadID { staysOnUIThread = false }
+        #endif
         let start = ContinuousClock.now
         pictures.show(frame: (index + Self.warmUp) / 2, scale: scale)
         screen.frame(size, scale: scale, time: time)
@@ -72,6 +82,13 @@ final class Bench: SceneStage {
         index += 1
         ticked = true
         if index == 0 { (usage, began) = (Usage(), .now) }
+        #if os(Windows)
+        if (0...frames).contains(index), GetCurrentThreadId() != uiThreadID { staysOnUIThread = false }
+        if index == 0 { uiThreadStart = Self.currentThreadTime() }
+        if index == frames, staysOnUIThread, let start = uiThreadStart, let end = Self.currentThreadTime(), end >= start {
+            uiThreadMs = Double(end - start) / 10_000
+        }
+        #endif
         if index == frames + Self.settle { report = measured() }
         if let report {
             footprints.append(ProcessMemory.megabytes)
@@ -88,10 +105,19 @@ final class Bench: SceneStage {
         return time
     }
 
+    #if os(Windows)
+    private static func currentThreadTime() -> UInt64? {
+        var created = FILETIME(), exited = FILETIME(), kernel = FILETIME(), user = FILETIME()
+        guard GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user) else { return nil }
+        func ticks(_ time: FILETIME) -> UInt64 { UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime) }
+        return ticks(kernel) + ticks(user)
+    }
+    #endif
+
     private func measured() -> Report {
         let now = Usage(), system = ProcessInfo.processInfo.operatingSystemVersionString
         return Report(scenario: scenario.name, system: system, frames: frames, painted: painted, frameMs: spent, wallMs: (.now - began) / .milliseconds(1),
-                      processMs: (now.seconds - usage.seconds) * 1000, megaCycles: now.cycles > 0 ? Double(now.cycles - usage.cycles) / 1e6 : nil, megaInstructions: now.instructions > 0 ? Double(now.instructions - usage.instructions) / 1e6 : nil, peakMegabytes: now.peakMegabytes)
+                      processMs: (now.seconds - usage.seconds) * 1000, uiThreadMs: uiThreadMs, megaCycles: now.cycles > 0 ? Double(now.cycles - usage.cycles) / 1e6 : nil, megaInstructions: now.instructions > 0 ? Double(now.instructions - usage.instructions) / 1e6 : nil, peakMegabytes: now.peakMegabytes)
     }
 
     private func finish(_ measured: Report) {
