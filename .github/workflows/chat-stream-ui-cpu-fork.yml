@@ -1,0 +1,36 @@
+name: Windows desktop Unicode regression tests
+on:
+  push:
+    branches: [ci-1383-lazy-debug-579871c4]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: windows-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build capture library
+        working-directory: Devkit/gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          library=$(cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics | python3 ../desktop/package-library.py loom_gpui.dll)
+          cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+          cygpath -m "$library" >> "$GITHUB_PATH"
+          echo "LOOM_HOST_LIBRARY=$(cygpath -m "$library")" >> "$GITHUB_ENV"
+      - name: Check text layout without Swift IRGen debug info
+        working-directory: Devkit/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift test -Xswiftc -gnone --filter TypesetterTests 2>&1 | tee tests.log
+          grep -E 'testStreamedLineByteBoundsAcrossScalarWidths.*passed' tests.log
