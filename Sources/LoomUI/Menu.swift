@@ -1073,17 +1073,14 @@ public final class LoomMenuPresenter {
 
     private func routePointerEvent(_ event: NSEvent) -> NSEvent? {
         guard let host, event.window === host, let content = host.contentView else { return event }
-        switch event.type {
-        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .scrollWheel, .mouseMoved:
-            if let hit = content.hitTest(event.locationInWindow), hit !== content, hit !== topPanelHost { return event }
-        default:
-            return event
-        }
+        let forwarding = LoomMenuPointerPolicy.forwarding(LoomMenuEventPolicy.EventKind(event),
+            hitsMenu: content.hitTest(event.locationInWindow).map { $0 !== content && $0 !== topPanelHost } ?? false)
+        guard forwarding != .keep else { return event }
         let point = host.convertPoint(toScreen: event.locationInWindow)
         let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: host.windowNumber)
         guard let window = NSApp.window(withWindowNumber: number) else { return nil }
-        let wheel = event.type == .scrollWheel
-        let moved = wheel || event.type == .mouseMoved
+        let wheel = forwarding == .wheel
+        let moved = forwarding != .click
         let mouse = NSEvent.mouseEvent(with: wheel ? .mouseMoved : event.type, location: window.convertPoint(fromScreen: point),
             modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: number, context: nil,
             eventNumber: moved ? 0 : event.eventNumber, clickCount: moved ? 0 : event.clickCount, pressure: moved ? 0 : event.pressure)
@@ -1341,10 +1338,10 @@ public final class LoomMenuPresenter {
     private func scheduleCancel(_ child: Level) {
         let revision = keyboardRevision
         DispatchQueue.main.asyncAfter(deadline: .now() + LoomMenuPresenter.submenuCancelDelay) { [weak self, weak child] in
-            guard let self, self.keyboardRevision == revision, let child, let at = self.levels.firstIndex(where: { $0 === child }), at > 0 else { return }
+            guard let self, self.keyboardRevision == revision, let child, let at = self.levels.firstIndex(where: { $0 === child }) else { return }
             let mouse = NSEvent.mouseLocation
-            if child.contains(mouse) { return }
-            if let parentRow = child.parentRow, self.row(in: self.levels[at - 1], at: mouse) == parentRow { return }
+            guard LoomMenuPointerPolicy.closesSubmenu(at: at, parentRow: child.parentRow, overSubmenu: child.contains(mouse),
+                                                      rowUnderPointer: self.row(in: self.levels[at - 1], at: mouse)) else { return }
             self.dismiss(from: at)
         }
     }
@@ -1427,11 +1424,14 @@ public final class LoomMenuPresenter {
         let frame = window.convertToScreen(superview.convert(view.frame, to: nil))
         let mouse = NSEvent.mouseLocation
         let inside = frame.contains(mouse) || levels.contains { $0.contains(mouse) }
-        if inside {
+        switch LoomMenuPointerPolicy.hoverClose(inside: inside, pending: hoverCloseTimer != nil) {
+        case .keep:
+            break
+        case .cancel:
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
-        } else if hoverCloseTimer == nil {
-            hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in self?.closeAll() }
+        case .schedule:
+            hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: LoomMenuPointerPolicy.hoverCloseDelay, repeats: false) { [weak self] _ in self?.closeAll() }
         }
     }
 
