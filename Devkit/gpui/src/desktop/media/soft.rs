@@ -22,10 +22,11 @@ struct SoftImage {
 
 impl Media {
     fn awaits_reduced(&mut self, generation: u64, id: u32) -> bool {
+        let request = self.request(generation, id);
         let Some(pixels) = self.pixels.as_mut().filter(|p| self.reduced.is_none() && p.width.max(p.height) > blur::SOURCE_SIDE) else { return false };
         if !self.reducing && let Some(image) = pixels.neutral() {
             self.reducing = true;
-            submit(Job::Reduce(generation, id, self.tick, image, (pixels.width, pixels.height)));
+            submit(Job::Reduce(request, self.tick, image, (pixels.width, pixels.height)));
         }
         true
     }
@@ -138,7 +139,7 @@ pub fn loom_image_blur(
         let tick = playback_tick(time, media.duration);
         if media.needs(tick) {
             media.wanted = Some(tick);
-            submit(Job::Frame(s.generation, index, media.handle, tick, true));
+            submit(Job::Frame(media.request(s.generation, index), media.handle, tick, true));
         }
         if media.awaits_reduced(s.generation, index) { None } else { media.soften(shape, look) }
     });
