@@ -51,6 +51,9 @@ public final class LayoutEngine {
     private var deferredResize: [Element] = []
     public var holdsHiddenPages = false
     var hiddenPagesWithScrollWork: [Element] = []
+    public var seenRows: ((Element) -> LoomRowReach?)?
+    var shownRow: Element?
+    var releasedRows = false
     private var parkedPagers: [ElementLink] = []
     private var parkedPagerIDs: Set<ObjectIdentifier> = []
 
@@ -215,10 +218,15 @@ public final class LayoutEngine {
         if visibleResizeOnly, !deferredResize.isEmpty { revisitDeferredStacks() }
         holdHiddenPages(root)
         if holdsHiddenPages { revealPendingPagerPages(in: root) }
+        layOutTree(root, in: size)
+        while releaseMeasuredRows(root) || releaseSeenRows(root) { layOutTree(root, in: size) }
+        if !resizeAnchors.isEmpty { restoreResizeAnchors() }
+    }
+
+    private func layOutTree(_ root: Element, in size: CGSize) {
         if root.boundaryCount > 0 { relayoutBoundaries(root) }
         let s = self.size(root, size)
         place(root, CGRect(origin: .zero, size: CGSize(width: size.width.isFinite ? size.width : s.width, height: size.height.isFinite ? size.height : s.height)))
-        if !resizeAnchors.isEmpty { restoreResizeAnchors() }
     }
 
     public static let panel3DWidth: CGFloat = 320

@@ -20,7 +20,8 @@ extension LoomView {
     }
 
     public func absoluteFrame(_ e: Element) -> CGRect {
-        LoomFocusTraversal.absoluteFrame(e)
+        layoutEngine.layOutHeldRow(of: e) { layoutEngine.layout(runtime.root, in: bounds.size) }
+        return LoomFocusTraversal.absoluteFrame(e)
     }
 
     public func moveFocus(forward: Bool) {

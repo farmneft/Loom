@@ -57,6 +57,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             tokensSlot = newValue.document.meta["tokensState"]?.asString
             renderer.pagers = runtime.hasPagers
             layoutEngine.holdsHiddenPages = runtime.hasPagers && !runtime.hasGeometryBindings
+            holdUnseenRows()
             firstScrollGeneration = -1
             scrollsByIDGeneration = -1
             heldScrolls.removeAll()
@@ -1461,6 +1462,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         content.backgroundColor = appliedTheme.colorOrNil(.token(backgroundToken))
         if contextInk == nil { layer?.addSublayer(content) }
         runtime.delegate = self
+        holdUnseenRows()
         if let margin = document.meta["lazyMargin"]?.asDouble, margin.isFinite, margin >= 0 { lazyMargin = CGFloat(margin) }
         if let margin = document.meta["lazyGridMargin"]?.asDouble, margin.isFinite, margin >= 0 { lazyGridMargin = CGFloat(margin) }
         syncShaderLibrary()
@@ -1873,6 +1875,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var shapingInFlight = false
     private var heldUpdate: UpdateResult?
     private var heldPins: [ScrollPin]?
+    var drawsHeldRows = false
     private(set) var committed = false
     private static var shapingQueue: DispatchQueue { LoomPipeline.shapingQueue }
 
@@ -1906,7 +1909,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var jobs: [(key: TextKey, widths: [CGFloat])] = []
         var guesses: [RasterGuess] = []
         func collect(_ e: Element) {
-            guard e.touched, !e.style.hidden else { return }
+            guard e.touched, !e.style.hidden, !e.layoutHeld else { return }
             if e.kind == .text, e.style.counter.isEmpty, let k = textSystem.needsShaping(e), canShapeInBackground(k) {
                 let old = e.textLayout as? TextBox
                 var widths = textSystem.learnedWidths(e.node)
@@ -2185,7 +2188,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.resizeRoot(contentFrame)
             settleMotionMarks(resizedContainers)
             for e in resizedContainers { e.touched = false }
-        } else if force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil
+        } else if layoutEngine.takeReleasedRows() || force || contentResized || (result.needsLayout && !textsPlaced) || insetsChanged || !removed.isEmpty || structural || grew || animation > 0 || curve != nil
             || !renderer.renderMotion(result.changed, root: runtime.root, moved: textsPlaced ? moved : nil) {
             #if DEBUG || LOOM_DIAGNOSTICS
             if let trace = runtime.diagnostics?.onRender {
@@ -2305,7 +2308,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var exact: Set<Int> = []
         var owners: [Element] = []
         func collect(_ e: Element) {
-            guard e.touched, !e.style.hidden else { return }
+            guard e.touched, !e.style.hidden, !e.layoutHeld else { return }
             if e.kind == .text, let k = textSystem.needsShaping(e), canShapeInBackground(k) {
                 let widths = textSystem.learnedWidths(e.node)
                 if !isLiveResizing, widths.count == 1, !layoutEngine.asksNaturalWidth(e) { exact.insert(jobs.count) }
@@ -5879,6 +5882,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let alignment = minimalRevealAlignment.flatMap { $0.scroll === only ? $0 : nil }
         prefetchNear = false
         prefetchPending = false
+        if layOutSeenRows() { prefetchNear = true }
         let start = CACurrentMediaTime()
         let deadline = prefetch ? start + prefetchSlice : nil
         var speculative = 0
@@ -6289,7 +6293,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let movable = e.kind == .scroll && !isLiveResizing
             && !heldBlocksFastPath(e) && minimalRevealAlignment == nil
             && interactionHidden.isEmpty
-        var canMoveViewport = movable && !e.touched
+        var canMoveViewport = movable && !e.touched && !layoutEngine.awaitsSeenRows(runtime.root)
         let followsNativeContent = !updatesNativeContentOnScroll && hostedViewsFollowScroll
         let layerOnlyScroll = movable && !followsNativeContent && coalescesListScrollUpdates
             && listWindowEligible && !hasPendingUpdate && !publishedGeometry
@@ -6397,6 +6401,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard onlyScrollTouched(e, path), lists.count == 1, let fe = lists.first, !fe.isLazyGrid, fe.stickyRows == nil,
               fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount, fe.rowHeightList.contains(where: LayoutEngine.measured),
               let (_, origin) = verticalListTop(fe) else { return false }
+        layOutSeenRows()
         var needed = LoomRowWindow(top: e.scrollOffset.y - origin, viewport: e.frame.height, padding: lazyViewportPadding)
         if let reach = layer.glideAhead(at: e.scrollOffset.y) {
             needed.cover(from: reach.lowerBound, to: reach.upperBound, origin: origin)

@@ -2062,6 +2062,11 @@ final class Renderer {
         for c in e.children { setPinnedZ(c, z) }
     }
 
+    private func staysDrawn(_ row: Element, in visible: CGRect) -> Bool {
+        let kept = visible.insetBy(dx: -keepMargin, dy: -keepMargin)
+        return row.layoutChildren.allSatisfy { $0.rendered && $0.frame.intersects(kept) }
+    }
+
     private func isCullCandidate(_ e: Element) -> Bool {
         let k = e.layoutParentKind
         return k == .list || k == .hlist || k == .scroll || k == .hscroll
@@ -2297,6 +2302,7 @@ final class Renderer {
             return
         }
         if e.kind.isTransparent {
+            if e.holdsRowLayout, !forced, let visible, staysDrawn(e, in: visible) { return }
             if !e.isLazy, skipsRevisit(e, forced: forced, revisit: revisit, cull: cull) {
                 counters.skippedRevisits &+= 1
                 return

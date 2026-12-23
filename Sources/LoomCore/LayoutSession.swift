@@ -324,7 +324,7 @@ public extension Element {
     }
 }
 
-private struct RowWindow {
+struct RowWindow {
     let rows: Element
     let scroll: Element?
     let horizontal: Bool

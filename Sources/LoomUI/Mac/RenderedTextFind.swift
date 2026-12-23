@@ -112,6 +112,7 @@ extension LoomView {
         renderedTextState = state
         state.invalidate()
         var budget = min(max(0, maximumGlyphs), 1_048_576)
+        drawHeldRows()
         guard !hasPendingUpdate else {
             return LoomRenderedTextSnapshot(generation: state.generation, segments: [], omissions: [.pendingUpdate])
         }

@@ -95,6 +95,8 @@ Rows and their layers are built between frames, when the run loop is idle, so a 
 | `lazyKeep` | 4 viewports (grids 1.5) | rows beyond this are released |
 | `prefetchSlice` | 1 ms | the most one idle pass spends realising rows before it yields to the run loop |
 
+A change inside a realised row with a fixed height cannot move the list. When such a row is outside the view, `LayoutEngine.holdUnseenRows` keeps its layout, text shaping and layer updates until it is about to be drawn again or a frame inside it is asked for, so several changes cost one layout. Rows whose height follows their content are laid out at once.
+
 Layers are created a fixed distance beyond the viewport and a scroll event asks for an idle pass only when the created rows ahead run low, so prefetch runs in batches, not after every event. Rows leaving the keep range are detached by the next idle pass, not by the scroll event. An idle pass renders only when it realised a row in the rendered range, released a row that still had layers, or moved a scroll anchor.
 
 ### One Core Animation commit per scroll frame

@@ -57,6 +57,11 @@ extension Element {
 
 extension LayoutEngine {
     public func holdHiddenPages(_ root: Element) {
+        holdPages(root)
+        holdUnseenRows(root)
+    }
+
+    private func holdPages(_ root: Element) {
         if !root.heldLayouts.isEmpty {
             var held: [Element] = []
             swap(&held, &root.heldLayouts)

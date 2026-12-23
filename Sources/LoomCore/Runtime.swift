@@ -95,6 +95,7 @@ final class ScrollState {
     var pinnedOffset: CGFloat = 0
     var boundaries: [LayoutBoundary] = []
     var heldLayouts: [Element] = []
+    var heldRows: [LayoutBoundary] = []
     var measuresPages = false
     var sticksToBottom = true
     var contentLead: CGFloat = 0
@@ -161,6 +162,7 @@ final class ScrollState {
         pinnedOffset = 0
         boundaries = []
         heldLayouts = []
+        heldRows = []
         measuresPages = false
         sticksToBottom = true
         contentLead = 0
@@ -278,6 +280,10 @@ public final class Element {
     var heldLayouts: [Element] {
         get { scroll?.heldLayouts ?? [] }
         set { if !newValue.isEmpty || scroll != nil { scrollState.heldLayouts = newValue } }
+    }
+    var heldRows: [LayoutBoundary] {
+        get { scroll?.heldRows ?? [] }
+        set { if !newValue.isEmpty || scroll != nil { scrollState.heldRows = newValue } }
     }
     var measuresPages: Bool {
         get { scroll?.measuresPages ?? false }
@@ -631,6 +637,7 @@ public final class Element {
     var storedDirty: Dirty = [.created]
     private var storedBits: UInt8 = Element.touchedBit
     private var measuredRange = MeasureWidthRange.exact
+    public internal(set) var holdsRowLayout = false
     var storedStyleStamp: UInt32 = 0
     public internal(set) var key: Value {
         get { storedKey }
@@ -686,7 +693,7 @@ public final class Element {
         set { storedHitFlags = (storedHitFlags & ~Element.directionMask) | newValue }
     }
     static let heldLayoutBit: UInt8 = 0x40
-    var layoutHeld: Bool {
+    public internal(set) var layoutHeld: Bool {
         get { storedHitFlags & Element.heldLayoutBit != 0 }
         set { storedHitFlags = newValue ? storedHitFlags | Element.heldLayoutBit : storedHitFlags & ~Element.heldLayoutBit }
     }
@@ -858,6 +865,7 @@ public final class Element {
         walkStatic = false
         mayPaint = false
         layoutHeld = false
+        holdsRowLayout = false
         cullPlain = 0
         needsLayout = true
         subtreeNeedsLayout = true
