@@ -55,7 +55,7 @@ void loom_clip_pop(void);
 void loom_gradient(float angle);
 void loom_gradient_stop(float at, uint32_t color);
 void loom_quad(float x, float y, float w, float h, float tl, float tr, float br, float bl, uint32_t color, float border, uint32_t border_color);
-void loom_shadow(float x, float y, float w, float h, float radius, float dx, float dy, float blur, float spread, bool inset, uint32_t color);
+void loom_shadow(float x, float y, float w, float h, float tl, float tr, float br, float bl, float dx, float dy, float blur, float spread, bool inset, uint32_t color);
 void loom_path_begin(void);
 void loom_path_move(float x, float y);
 void loom_path_line(float x, float y);
