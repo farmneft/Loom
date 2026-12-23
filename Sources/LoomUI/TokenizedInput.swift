@@ -269,8 +269,7 @@ public final class LoomTokenizedView: NSObject, NSTextViewDelegate {
         placeholderText.frame = LoomTokenizedView.padded(NSRect(origin: .zero, size: image.size))
         placeholder.backgroundColor = isBare ? nil : style.grayBackground
         placeholder.bounds = NSRect(origin: .zero, size: image.size)
-        let imageScale = max(1, style.imageScale)
-        clearSize = NSSize(width: CGFloat(style.clearImage.width) / imageScale, height: CGFloat(style.clearImage.height) / imageScale)
+        clearSize = LoomSearchFieldGeometry.imageSize(pixelWidth: style.clearImage.width, pixelHeight: style.clearImage.height, scale: style.imageScale)
         for t in tokenLayers { renderToken(t) }
         paintTokens()
         CATransaction.commit()

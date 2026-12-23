@@ -180,7 +180,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
     private func publishLoomChrome(animated: Bool) {
         guard let loomPresentation else { return }
         guard let value = chrome.update(model: model, layout: layout, isLeftOriented: isLeftOriented,
-                                        placeholder: loomImages?.placeholder ?? "", icon: loomImages?.search ?? "", clear: loomImages?.clear ?? "",
+                                        placeholder: loomImages?.names.placeholder ?? "", icon: loomImages?.names.search ?? "", clear: loomImages?.names.clear ?? "",
                                         background: LoomSearchImages.color(style.background), radius: style.cornerRadius,
                                         spinnerColor: LoomSearchImages.color(style.textColor.native.usingColorSpace(.sRGB)?.cgColor ?? style.textColor)) else { return }
         input?.isHidden = !model.showsText
@@ -411,16 +411,9 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     static func placeholderImage(_ string: String, font: LoomFont, color: CGColor, scale: CGFloat) -> (image: CGImage?, size: NSSize) {
         let line = LoomCoreTextBackend.line(string, font: font, ink: color)
-        let ctFont = font as CTFont
-        let lineHeight = floor(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont))
-        let spacing = floor(lineHeight * 0.12)
-        let originY = floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing)
-        let width = ceil(LoomTypesetter.lineWidth(line))
-        let text = NSSize(width: width, height: ceil(lineHeight))
-        let size = NSSize(width: text.width + 4, height: text.height)
-        let pw = Int((size.width * scale).rounded()), ph = Int((size.height * scale).rounded())
-        guard pw > 0, ph > 0, let ctx = LoomRasterSpace.context(width: pw, height: ph) else { return (nil, size) }
-        ctx.translateBy(x: 0, y: CGFloat(ph))
+        let raster = LoomSearchPlaceholderRaster(lineWidth: LoomTypesetter.lineWidth(line), lineHeight: LoomTextBaseline.lineHeight(font), baseline: LoomTextBaseline.first(font), scale: scale)
+        guard raster.isDrawable, let ctx = LoomRasterSpace.context(width: raster.pixelWidth, height: raster.pixelHeight) else { return (nil, raster.size) }
+        ctx.translateBy(x: 0, y: CGFloat(raster.pixelHeight))
         ctx.scaleBy(x: scale, y: -scale)
         ctx.setAllowsFontSubpixelPositioning(true)
         ctx.setShouldSubpixelPositionFonts(true)
@@ -429,16 +422,13 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         ctx.setAllowsFontSmoothing(scale == 1)
         ctx.setShouldSmoothFonts(scale == 1)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        let x = ((size.width - text.width) / 2).rounded()
-        let y = ((size.height - text.height) / 2).rounded()
-        ctx.textPosition = CGPoint(x: x, y: y + originY)
+        ctx.textPosition = raster.textPosition
         CTLineDraw(line, ctx)
-        return (ctx.makeImage(), size)
+        return (ctx.makeImage(), raster.size)
     }
 
     private func imageSize(_ image: CGImage) -> NSSize {
-        let scale = max(1, style.imageScale)
-        return NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        LoomSearchFieldGeometry.imageSize(pixelWidth: image.width, pixelHeight: image.height, scale: style.imageScale)
     }
 
     private var model: LoomSearchFieldModel {
@@ -896,21 +886,15 @@ private final class LoomSearchEditorControl: LoomNativeMotionControl {
 
 private final class LoomSearchImages: LoomImageSource {
     private var images: [String: CGImage] = [:]
-    private var revision = 0
-    private(set) var search = ""
-    private(set) var clear = ""
-    private(set) var placeholder = ""
+    private(set) var names = LoomSearchImageNames()
 
     func update(search: CGImage, clear: CGImage, placeholder: CGImage?) {
-        revision += 1
-        self.search = "loom.search.icon.\(revision)"
-        self.clear = "loom.search.clear.\(revision)"
-        self.placeholder = placeholder == nil ? "" : "loom.search.placeholder.\(revision)"
-        images = [self.search: search, self.clear: clear]
-        images[self.placeholder] = placeholder
+        names.advance(hasPlaceholder: placeholder != nil)
+        images = [names.search: search, names.clear: clear]
+        images[names.placeholder] = placeholder
     }
 
-    func handles(_ name: String) -> Bool { name.hasPrefix("loom.search.") }
+    func handles(_ name: String) -> Bool { LoomSearchImageNames.owns(name) }
 
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
         update(images[name], false)
@@ -921,8 +905,7 @@ private final class LoomSearchImages: LoomImageSource {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let components = color.converted(to: space, intent: .defaultIntent, options: nil)?.components,
               components.count == 4 else { return "#00000000" }
-        let channels = components.map { Int((min(1, max(0, $0)) * 255).rounded()) }
-        return String(format: "#%02x%02x%02x%02x", channels[0], channels[1], channels[2], channels[3])
+        return loomFormatRGBAHex(red: components[0], green: components[1], blue: components[2], alpha: components[3], uppercase: false)
     }
 }
 

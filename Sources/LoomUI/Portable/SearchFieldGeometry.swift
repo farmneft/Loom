@@ -35,6 +35,11 @@ public enum LoomSearchFieldGeometry {
         isBare ? 0 : width
     }
 
+    public static func imageSize(pixelWidth: Int, pixelHeight: Int, scale: CGFloat) -> CGSize {
+        let scale = max(1, scale)
+        return CGSize(width: CGFloat(pixelWidth) / scale, height: CGFloat(pixelHeight) / scale)
+    }
+
     public static func glyphMetrics(_ icon: LoomSearchFieldIcon, scale: CGFloat) -> GlyphMetrics {
         let factor = max(1, scale)
         return GlyphMetrics(factor: factor, pixelSide: max(1, Int((icon.side * factor).rounded())))
