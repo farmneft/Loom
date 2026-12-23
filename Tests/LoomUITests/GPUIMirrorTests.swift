@@ -795,6 +795,27 @@ final class GPUIMirrorTests: XCTestCase {
         }
     }
 
+    func testOwnedSnapshotsCompareUnsampledPixelsWithPaddedRows() throws {
+        let enabled = LoomGPUIHost.enabled
+        LoomGPUIHost.enabled = true
+        defer { LoomGPUIHost.enabled = enabled }
+        let images = GPUIDisplayImages()
+        func picture(_ n: Int) throws -> CGImage {
+            var bytes = [UInt8](repeating: 255, count: 384 * 95)
+            bytes[384 * 5 + n * 4] = UInt8(n)
+            let image = try XCTUnwrap(LoomBitmap.image(bytes, width: 95, height: 95, bytesPerRow: 384, space: LoomRasterSpace.sRGB))
+            XCTAssertNotNil(GPUIDisplayImages.snapshot(image))
+            return image
+        }
+        let originals = try (1...8).map(picture)
+        let copies = try (1...8).map(picture)
+        for original in originals { XCTAssertTrue(images.matching(original) === original) }
+        DispatchQueue.concurrentPerform(iterations: 256) { i in
+            let index = i % copies.count
+            XCTAssertTrue(images.matching(copies[index]) === originals[index])
+        }
+    }
+
     func testOpaqueDisplayImagesUploadTheirStoredPixels() throws {
         let format = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         func picture() throws -> CGImage {

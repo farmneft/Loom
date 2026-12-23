@@ -261,13 +261,16 @@ final class GPUIDisplayImages {
     }
 
     private func twin(of image: CGImage, sample: Data, in candidates: [Candidate]) -> CGImage? {
+        var current: NSData?
         for candidate in candidates where candidate.sample == sample {
             guard let other = candidate.image else { continue }
             if other === image { return image }
             guard image.bitmapInfo == other.bitmapInfo, image.bytesPerRow == other.bytesPerRow,
-                  image.shouldInterpolate == other.shouldInterpolate, image.renderingIntent == other.renderingIntent,
-                  let pixels = image.dataProvider?.data, CFDataGetLength(pixels) == image.bytesPerRow * image.height,
-                  let previous = other.dataProvider?.data, CFEqual(pixels, previous) else { continue }
+                  image.shouldInterpolate == other.shouldInterpolate, image.renderingIntent == other.renderingIntent else { continue }
+            if current == nil { current = Self.snapshot(image) ?? image.dataProvider?.data as NSData? }
+            guard let pixels = current, pixels.length == image.bytesPerRow * image.height,
+                  let previous = Self.snapshot(other) ?? other.dataProvider?.data as NSData?,
+                  CFEqual(pixels, previous) else { continue }
             return other
         }
         return nil
