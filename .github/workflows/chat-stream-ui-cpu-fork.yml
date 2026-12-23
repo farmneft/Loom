@@ -1,0 +1,75 @@
+name: Windows whole-line bounds ABBA
+on:
+  push:
+    branches: [ci-1383-whole-579871c4]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: windows-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Package LoomDesktop with capture support
+        shell: bash
+        working-directory: Devkit/desktop
+        run: |
+          git restore --source=HEAD~2 -- Sources/LoomDesktop/Typesetter.swift
+          ./package.sh
+          mv dist/LoomDesktop dist/base
+          git restore --source=HEAD -- Sources/LoomDesktop/Typesetter.swift
+          ./package.sh
+      - name: Run stream and control scenes
+        shell: pwsh
+        working-directory: Devkit/desktop/dist
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $index = 0
+          $expected = @{'chat-stream-burst'=240; 'chat-fling-live'=240}
+          foreach ($build in @('base','LoomDesktop','LoomDesktop','base')) {
+            $index++
+            Push-Location $build
+            foreach ($scene in @('chat-stream-burst', 'chat-fling-live', 'sticker-grid-fling')) {
+            $report = Join-Path $PWD "$scene-$index.json"
+            $run = Start-Process ./LoomDesktop.exe -ArgumentList @('--bench', $scene, '--frames', '240', '--json', $report) -PassThru
+            if (!$run.WaitForExit(150000)) {
+              $run.Kill()
+              throw "$scene timed out"
+            }
+            if ($run.ExitCode -ne 0) { throw "$scene exited with $($run.ExitCode)" }
+            $result = Get-Content $report -Raw | ConvertFrom-Json
+            # Stickers animate at 60 Hz on a 120 Hz clock. Scrolling can add paints.
+            if ($scene -eq 'sticker-grid-fling' -and $index -eq 1) {
+              if ($result.painted -lt 120 -or $result.painted -gt 240) { throw 'Unexpected sticker paint count' }
+              $expected[$scene] = $result.painted
+            }
+            if ($result.scenario -ne $scene -or $result.frames -ne 240 -or $result.painted -ne $expected[$scene] -or $result.frameMs.Count -ne 240) {
+              throw "$scene did not produce the expected painted frames"
+            }
+            if ($result.frames -ne 240 -or $result.frameMs.Count -ne 240 -or $result.processMs -le 0) {
+              throw "$scene did not record a complete process measurement"
+            }
+            Get-Content $report
+            }
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-chat-profile
+          if-no-files-found: ignore
+          path: Devkit/desktop/dist/*/*-*.json
+      - name: Run desktop typesetter tests
+        working-directory: Devkit/desktop
+        shell: pwsh
+        run: |
+          $env:Path = "$PWD/dist/LoomDesktop;$env:Path"
+          swift test -Xswiftc -gnone --filter TypesetterTests
