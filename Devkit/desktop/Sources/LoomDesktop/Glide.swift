@@ -53,12 +53,16 @@ extension Screen {
 
     func liftScroll() -> Bool {
         if nested.values.contains(where: { $0.lift() }) { return true }
+        #if os(macOS)
+        let trackedTitles = titleWheel.isTracking
+        #endif
         if let (p, dx, dy) = titleWheel.lift() { scroll(p, dx: dx, dy: dy, precise: true, isHeldBack: true) }
         titleWheel = TitleWheel()
         let pages = Array(pageSwipes.keys), still = glideOwner != nil && reducesMotion
         for id in pages { settlePage(id) }
         #if os(macOS)
         if !pages.isEmpty { scrollRouter.claim(at: clock.now) }
+        else if trackedTitles { scrollRouter.reset() }
         #else
         scrollRouter.reset()
         #endif
