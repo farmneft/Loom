@@ -359,7 +359,10 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
 
     func imageSize(_ element: Element) -> CGSize {
         let s = element.style
-        if s.width == nil, s.height == nil, !s.image.isEmpty, let size = size(s.image, for: element) { return size }
+        if s.width == nil, s.height == nil, !s.image.isEmpty, let size = size(s.image, for: element) {
+            guard !s.checkmark.isEmpty, let mark = self.size(s.checkmark, for: element) else { return size }
+            return CGSize(width: max(size.width, mark.width), height: max(size.height, mark.height))
+        }
         let side = CGFloat(palette.face(element.effectiveFont).size)
         let w = s.width.flatMap { $0.isFinite ? $0 : nil }, h = s.height.flatMap { $0.isFinite ? $0 : nil }
         return CGSize(width: w ?? h ?? side + 4, height: h ?? w ?? side + 4)

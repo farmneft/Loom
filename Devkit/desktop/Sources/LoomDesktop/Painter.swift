@@ -48,7 +48,8 @@ final class Painter {
     var reducesMotion = false
     var changingNodes: [Bool] = []
     var nativeControls: Set<NodeKind> = []
-    private var turn = 0
+    private(set) var turn = 0
+    var checkmarks: [ObjectIdentifier: Checkmark] = [:]
     private(set) var contentSteps = 0
     let glass = GlassRenderer()
     let glassLabels = GlassLabels()
@@ -75,6 +76,7 @@ final class Painter {
         animations.begin(at: time, size: size)
         tilts.begin(at: time, reducesMotion: reducesMotion)
         animations.reordered = reorder.flatMap { $0.isLifted ? $0.container : nil }
+        if !checkmarks.isEmpty { checkmarks = checkmarks.filter { $0.value.turn == turn } }
         turn &+= 1
         let bounds = CGRect(origin: .zero, size: size)
         window = canvas.t.bounds(bounds)
@@ -582,7 +584,9 @@ final class Painter {
         let inner = CGRect(x: padding.leading, y: padding.top, width: max(0, bounds.width - padding.horizontal), height: max(0, bounds.height - padding.top - padding.bottom))
         switch e.kind {
         case .text: text(e, look, c, inner)
-        case .image: picture(e, look, c, inner, s.clip ? radii : Radii())
+        case .image:
+            picture(e, look, c, inner, s.clip ? radii : Radii())
+            if !s.checkmark.isEmpty { checkmark(e, c, inner) }
         case .svg:
             if let vector = s.vector { c.vector(vector, inner, current: palette.ink(e.effectiveForeground, "text"), tint: palette.ink(s.tint)) }
         case .media: media(e, c, inner, radii)
@@ -729,7 +733,7 @@ final class Painter {
     func image(_ e: Element, _ face: ShownContent.Face, _ c: Canvas, _ rect: CGRect, _ radii: Radii) {
         let s = e.style, name = face.name, tint = face.tint
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
-        draw(name, c, rect, radii, mode: s.contentMode, current: palette.ink(e.effectiveForeground, "text"), tint: tint, blur: look(e).blur)
+        draw(name, c, rect, radii, mode: s.checkmark.isEmpty ? s.contentMode : "center", current: palette.ink(e.effectiveForeground, "text"), tint: tint, blur: look(e).blur)
     }
 
     func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0) {
