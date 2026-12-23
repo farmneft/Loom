@@ -5,6 +5,7 @@ enum Desktop {
     static var screen: Screen?
     static var steps: [Options.Step] = []
     static var element: String?
+    static var tree: URL?
     static var ahead = 0.0
     static var back: (() -> Bool)?
     static var draw: ((Double) -> Void)?
@@ -15,6 +16,7 @@ enum Desktop {
         Desktop.screen = screen
         steps = options.steps
         element = options.element
+        tree = options.tree
         let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
         listen()
         GlassHost.capturing = options.shot != nil
@@ -26,6 +28,7 @@ enum Desktop {
             let captured = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
                                          { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) }, { index in
                 guard Int(index) < Desktop.steps.count else {
+                    saveTree()
                     cutPicture()
                     return false
                 }
@@ -108,6 +111,11 @@ func listen() {
 }
 
 #if LOOM_CAPTURE
+func saveTree() {
+    guard let file = Desktop.tree, let screen = Desktop.screen else { return }
+    do { try screen.elementTree().write(to: file) } catch { Desktop.problem = Desktop.problem ?? error }
+}
+
 func cutPicture() {
     guard let id = Desktop.element, let screen = Desktop.screen else { return }
     do {
