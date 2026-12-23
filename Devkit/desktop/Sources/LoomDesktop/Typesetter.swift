@@ -385,10 +385,11 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
             let standard = Double(max(1, titles.count)) * 68 + 6
             guard needed > standard || s.fit else { return nil }
             return CGSize(width: maxWidth.isFinite ? min(CGFloat(needed), maxWidth) : CGFloat(needed), height: height)
-        case .textField where s.lineLimit != 1 && s.lineLimit != 0:
-            let field = Field.block(element, self, width: (maxWidth.isFinite ? maxWidth : 200) - Field.inset(element) - 8)
-            let height = Double(min(field.lines, max(1, s.lineLimit))) * field.height
-            return CGSize(width: maxWidth.isFinite ? maxWidth : 200, height: max(28, height + Field.margin * 2))
+        case .textField where Field.multiline(element) || Field.wrapsPlaceholder(element):
+            let available = maxWidth.isFinite ? maxWidth : 200, room = Field.room(element, in: available)
+            let field = Field.block(element, self, width: room), text = Double(min(field.lines, max(1, s.lineLimit))) * field.height
+            let placeholder = Field.wrapsPlaceholder(element) ? Double(Field.block(element, self, width: room, text: "").size.height) : 0
+            return CGSize(width: available, height: max(28, max(text, placeholder) + Field.margin * 2))
         case .chart, .chartLegend: return measureChart(element, width: maxWidth)
         default:
             return nil

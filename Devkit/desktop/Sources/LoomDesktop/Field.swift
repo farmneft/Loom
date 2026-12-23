@@ -51,15 +51,18 @@ final class Field {
     static let margin = 5.0
     static func bare(_ e: Element) -> Bool { e.kind == .textField && [nil, .token("clear"), .rgba(0)].contains(e.style.background) }
     static func inset(_ e: Element) -> CGFloat { max(bare(e) ? 2 : 8, e.style.padding.leading) }
+    static func room(_ e: Element, in width: CGFloat) -> CGFloat { max(0, width - (bare(e) ? 2 : 8) - inset(e)) }
+    static func wrapsPlaceholder(_ e: Element) -> Bool { e.kind == .textField && e.style.placeholderLines != 1 }
 
     static func block(_ e: Element, _ type: Typesetter, width: CGFloat, text: String? = nil) -> TextBlock {
         let s = e.style
         var shown = text ?? s.text
         if s.secure { shown = String(repeating: "•", count: shown.count) }
         let ink = shown.isEmpty ? type.palette.ink(s.tint, "secondary") : type.palette.ink(e.effectiveForeground, "text")
-        let label = shown.isEmpty ? s.placeholder : shown
+        let label = shown.isEmpty ? s.placeholder : shown, unfolds = shown.isEmpty && wrapsPlaceholder(e), wraps = multiline(e) || unfolds
+        let limit = unfolds ? max(0, s.placeholderLines) : !multiline(e) ? 1 : shown.isEmpty ? s.lineLimit : 0
         return type.block(Typesetter.Key(spans: [Span(text: label.isEmpty ? "\u{200b}" : label, face: type.palette.face(e.effectiveFont), ink: ink)],
-                                         width: multiline(e) ? Double(max(1, width)) : .infinity, limit: !multiline(e) ? 1 : shown.isEmpty ? s.lineLimit : 0, truncation: multiline(e) ? .end : .clip, editing: multiline(e) && !shown.isEmpty))
+                                         width: wraps ? Double(max(1, width)) : .infinity, limit: limit, truncation: wraps ? .end : .clip, editing: multiline(e) && !shown.isEmpty))
     }
 
     var edit: LoomTextEdit {
@@ -132,13 +135,14 @@ struct FieldLayout {
         let inset = Field.inset(e), multiline = Field.multiline(e), width = e.frame.width
         let flips = e.kind == .searchField && e.rightToLeft
         edit = field?.edit ?? LoomTextEdit(texts.text(e))
-        let plain = CGRect(x: inset, y: 0, width: max(0, width - (Field.bare(e) ? 2 : 8) - inset), height: e.frame.height)
+        let plain = CGRect(x: inset, y: 0, width: Field.room(e, in: width), height: e.frame.height)
         mirrored = flips
         block = Field.block(e, type, width: plain.width, text: edit.text)
         search = e.kind == .searchField ? SearchLayout(e, block: block, focused: field != nil, hasText: !edit.text.isEmpty) : nil
         area = search?.area ?? plain
         overflow = multiline ? max(0, Double(block.size.height - area.height) + Field.margin * 2) : 0
-        top = multiline ? Field.margin - min(overflow, field?.scroll ?? 0) : Double(area.height - block.size.height) / 2
+        let tallest = !multiline && Field.wrapsPlaceholder(e) ? Field.block(e, type, width: plain.width, text: "") : block
+        top = multiline ? Field.margin - min(overflow, field?.scroll ?? 0) : Double(area.height - tallest.size.height) / 2
         spot = field?.spot
         left = Double(area.minX) + (flips ? max(0, Double(area.width - block.size.width) - 1) : 0) - (field?.shift ?? 0)
         align = multiline ? e.style.textAlign : .start
