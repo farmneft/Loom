@@ -2,10 +2,23 @@ import Foundation
 import LoomGeometry
 #if canImport(CoreGraphics)
 
+public typealias LoomRasterContext = CGContext
 public typealias LoomColor = CGColor
 public typealias LoomPixelImage = CGImage
 public typealias LoomColorSpace = CGColorSpace
 #else
+public protocol LoomRasterContext: AnyObject {
+    var boundingBoxOfClipPath: CGRect { get }
+    func saveGState()
+    func restoreGState()
+    func translateBy(x: CGFloat, y: CGFloat)
+    func scaleBy(x: CGFloat, y: CGFloat)
+    func concatenate(_ transform: CGAffineTransform)
+    func clip(to rect: CGRect)
+    func setFillColor(_ color: LoomColor)
+    func fill(_ rect: CGRect)
+}
+
 public final class LoomColor: Hashable {
     public let red: CGFloat
     public let green: CGFloat

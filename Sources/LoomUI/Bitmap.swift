@@ -98,10 +98,16 @@ public final class LoomBitmap {
     }
 
     private static func image(_ snapshot: Data, width: Int, height: Int, bytesPerRow: Int, space: CGColorSpace, bits: Int, format: UInt32) -> CGImage? {
-        guard let provider = CGDataProvider(data: snapshot as CFData),
+        let storage = snapshot as CFData
+        guard let provider = CGDataProvider(data: storage),
               let image = CGImage(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: bits * 4,
                                   bytesPerRow: bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: format),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
+        if format == bgra, bits == 8, LoomGPUIHost.enabled {
+            GPUIDisplayImages.rememberSnapshot(image, storage)
+        }
+        #endif
         #if DEBUG
         LoomBitmap.liveLock.lock()
         LoomBitmap.images.add(image)
@@ -227,8 +233,8 @@ final class GPUIDisplayImages {
 
     static let shared = GPUIDisplayImages()
     private static let opaque = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-    private static let filled = NSHashTable<CGImage>(options: [.weakMemory, .objectPointerPersonality])
-    private static let filledLock = NSLock()
+    private static let snapshots = NSMapTable<CGImage, NSData>(keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .weakMemory)
+    private static let snapshotLock = NSLock()
     private let lock = NSLock()
     private var images: [Key: [Candidate]] = [:]
 
@@ -276,15 +282,20 @@ final class GPUIDisplayImages {
         return image
     }
 
-    static func isFilled(_ image: CGImage) -> Bool {
-        guard image.bitmapInfo.rawValue == opaque else { return false }
-        filledLock.lock()
-        defer { filledLock.unlock() }
-        return filled.contains(image)
+    fileprivate static func rememberSnapshot(_ image: CGImage, _ data: CFData) {
+        snapshotLock.lock()
+        snapshots.setObject(data as NSData, forKey: image)
+        snapshotLock.unlock()
+    }
+
+    static func snapshot(_ image: CGImage) -> NSData? {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return snapshots.object(forKey: image)
     }
 
     private static func filling(_ image: CGImage) -> CGImage {
-        guard image.bitmapInfo.rawValue == opaque, !isFilled(image) else { return image }
+        guard image.bitmapInfo.rawValue == opaque, snapshot(image) == nil else { return image }
         let width = image.width, height = image.height, row = image.bytesPerRow
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row,
                                       space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return image }
@@ -296,13 +307,19 @@ final class GPUIDisplayImages {
               let made = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row,
                                  space: LoomRasterSpace.sRGB, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
                                  shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent) else { return image }
-        filledLock.lock()
-        filled.add(made)
-        filledLock.unlock()
+        rememberSnapshot(made, pixels)
         return made
     }
 
     private static func sample(_ image: CGImage) -> Data? {
+        if let pixels = snapshot(image) {
+            let row = image.bytesPerRow, x = (image.width - 1) * 4, y = (image.height - 1) * row
+            var bytes = Data(capacity: 20)
+            for offset in [image.height / 2 * row + image.width / 2 * 4, 0, x, y, x + y] {
+                bytes.append(pixels.subdata(with: NSRange(location: offset, length: 4)))
+            }
+            return bytes
+        }
         var bytes = Data()
         for point in [(image.width / 2, image.height / 2), (0, 0), (image.width - 1, 0), (0, image.height - 1), (image.width - 1, image.height - 1)] {
             guard let piece = image.cropping(to: CGRect(x: point.0, y: point.1, width: 1, height: 1)),
