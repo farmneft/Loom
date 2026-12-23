@@ -68,6 +68,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private static var sessions: UInt32 = 0
     var scrollRouter = ScrollRouter()
     var glideOwner: GlideOwner?
+    var scrollGesture: ScrollGesture?
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var effectRequests: [EffectRequest] = []
     private var swipePress = false
@@ -862,6 +863,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func exit(at point: CGPoint? = nil) {
         exitChild(at: point)
+        endScrollGesture("cancelled")
         scrollRouter.reset()
         painter.presses.track(inside: false, at: clock.now)
         painter.leftPress = painter.pressed
@@ -1544,8 +1546,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if pointerChanged { hoverAfterScroll(p) }
             return true
         }
-        if let (e, local) = hit(runtime.root, p, { e, _ in e.style.onScroll != nil && !e.style.disabled }), let action = e.style.onScroll, !yieldsToScroll(e, at: p) {
-            performScroll(action, on: e, at: local, dx: dx, dy: dy, precise: precise)
+        if let e = scrollView(p, dx: dx, dy: dy, precise: precise) {
             glideOwner = GlideOwner(e, .action)
             hoverAfterScroll(p)
             return true
@@ -1705,6 +1706,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private static func chain(_ e: Element) -> UnfoldFirstSequence<Element> { sequence(first: e) { $0.parent } }
+
+    func scrollHandler(at p: CGPoint) -> Element? {
+        guard let e = hit(runtime.root, p, { e, _ in e.style.onScroll != nil && !e.style.disabled })?.element, !yieldsToScroll(e, at: p) else { return nil }
+        return e
+    }
 
     private func yieldsToScroll(_ e: Element, at p: CGPoint) -> Bool {
         guard e.style.yieldsToControls, let top = hit(runtime.root, p, { x, _ in x === e || x.kind.isScroll })?.element else { return false }

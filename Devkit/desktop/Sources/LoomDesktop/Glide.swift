@@ -30,6 +30,14 @@ struct GlideOwner {
     }
 }
 
+struct ScrollGesture {
+    private(set) weak var view: Element?
+    var point = CGPoint.zero
+    var cancel: () -> Void = {}
+
+    init(_ view: Element?) { self.view = view }
+}
+
 struct PageSwipe {
     private(set) weak var pager: Element?
     let width: CGFloat
@@ -41,6 +49,7 @@ struct PageSwipe {
 
 extension Screen {
     func liftScroll() -> Bool {
+        endScrollGesture("ended")
         if nested.values.contains(where: { $0.lift() }) { return true }
         let pages = Array(pageSwipes.keys), still = glideOwner != nil && reducesMotion
         for id in pages { settlePage(id) }
@@ -73,9 +82,37 @@ extension Screen {
         performScroll(action, on: e, at: local, dx: 0, dy: 0, precise: true, momentum: "ended")
     }
 
-    func performScroll(_ action: Int32, on e: Element, at local: CGPoint, dx: Double, dy: Double, precise: Bool, momentum: String = "") {
+    func scrollView(_ p: CGPoint, dx: Double, dy: Double, precise: Bool) -> Element? {
+        var view: Element?, phase = ""
+        if precise {
+            var gesture = scrollGesture ?? ScrollGesture(scrollHandler(at: p))
+            (view, phase) = (gesture.view, scrollGesture == nil ? "began" : "changed")
+            gesture.cancel()
+            gesture.cancel = clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.endScrollGesture("ended") }
+            gesture.point = p
+            scrollGesture = gesture
+        } else {
+            view = scrollHandler(at: p)
+        }
+        return view.flatMap { performScroll(on: $0, at: p, dx: dx, dy: dy, precise: precise, phase: phase) ? $0 : nil }
+    }
+
+    func endScrollGesture(_ phase: String) {
+        guard let gesture = scrollGesture else { return }
+        scrollGesture = nil
+        gesture.cancel()
+        if let e = gesture.view { _ = performScroll(on: e, at: gesture.point, dx: 0, dy: 0, precise: true, phase: phase) }
+    }
+
+    private func performScroll(on e: Element, at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: String) -> Bool {
+        guard fieldIsVisible(e), !e.style.disabled, let action = e.style.onScroll, let local = window(e).inverse?.apply(p) else { return false }
+        performScroll(action, on: e, at: local, dx: dx, dy: dy, precise: precise, phase: phase)
+        return true
+    }
+
+    func performScroll(_ action: Int32, on e: Element, at local: CGPoint, dx: Double, dy: Double, precise: Bool, phase: String = "", momentum: String = "") {
         runtime.perform(action: action, on: e, arguments: [
-            .double(e.rightToLeft ? -dx : dx), .double(dy), .string(momentum.isEmpty ? "changed" : ""), .bool(!momentum.isEmpty), .double(logicalX(local.x, in: e)), .double(Double(local.y)),
+            .double(e.rightToLeft ? -dx : dx), .double(dy), .string(phase), .bool(!momentum.isEmpty), .double(logicalX(local.x, in: e)), .double(Double(local.y)),
             .double(clock.now), .bool(precise), Self.modifiers(0), .bool(false), .string(momentum),
         ])
     }
