@@ -139,6 +139,17 @@ final class TypesetterTests: XCTestCase {
         XCTAssertEqual(block("a\0b").end(0), 3)
     }
 
+    func testStreamedLineByteBoundsAcrossScalarWidths() {
+        let chunks = ["abc", "Я", "水", "🦆", "e\u{301}", "👩‍💻"]
+        var text = ""
+        for index in 0..<72 {
+            text += chunks[index % chunks.count]
+            if index % 5 == 0 { text += "\n" }
+            let expected = text.components(separatedBy: "\n")
+            XCTAssertEqual(lines(block(text, editing: true), text).map { Array($0.utf8) }, expected.map { Array($0.utf8) })
+        }
+    }
+
     func testAZeroWidthLabelDoesNotSplitComposedCharacters() {
         let text = "A👨🏽‍💻e\u{301}🇬🇧B"
         let collapsed = block(text, width: 0)
