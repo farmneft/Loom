@@ -38,6 +38,7 @@ final class Painter {
     var menu: EditMenu?
     weak var leftPress: Element?
     var fades = PressFades()
+    var effects: [OverlayEffect] = []
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
     let swipes: RowSwipes
@@ -89,6 +90,7 @@ final class Painter {
         if particleOverlays.values.contains(where: { $0.turn != turn }) {
             particleOverlays = particleOverlays.filter { $0.value.turn == turn }
         }
+        paintEffects(on: canvas)
         glass.end()
         if let menu { paint(menu, on: canvas) }
         return wake

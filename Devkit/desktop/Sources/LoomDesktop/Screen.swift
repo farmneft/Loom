@@ -69,6 +69,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var scrollRouter = ScrollRouter()
     var glideOwner: GlideOwner?
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
+    var effectRequests: [EffectRequest] = []
     private var swipePress = false
     private var shown = false
     private var drawing = false
@@ -192,6 +193,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func open() -> LoomLayoutSession {
+        _ = Self.installEffectsLibrary
         let images = images, clock = clock
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
         let installed = scrollActions.install(in: libraries, for: document)
@@ -271,8 +273,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         for _ in 0..<4 {
+            let started = performEffectRequests(at: time)
             let appeared = session.runAppearanceHandlers(), measured = runtime.publishGeometry(feedback: .heldUntilSettled)
-            guard appeared || measured else { break }
+            guard appeared || measured || started else { break }
             root = session.layout(in: size)
         }
         checkReorder()
