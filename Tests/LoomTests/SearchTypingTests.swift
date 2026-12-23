@@ -191,6 +191,15 @@ final class SearchTypingTests: XCTestCase {
         XCTAssertFalse(LoomText.contains("s\u{301}tation", "s"))
     }
 
+    func testASCIILowerPreservesControlBytesAndHonorsStringLimit() {
+        let ascii = String(decoding: Array(UInt8(0)...127), as: UTF8.self)
+        let lowered = LoomText.lower(.string(ascii))
+        XCTAssertEqual(Array(lowered.text.utf8), (0...127).map { UInt8((65...90).contains($0) ? $0 + 32 : $0) })
+        let limit = String(repeating: "A", count: VM.stringLimit)
+        XCTAssertEqual(LoomText.lower(.string(limit)).text, String(repeating: "a", count: VM.stringLimit))
+        XCTAssertEqual(LoomText.lower(.string(limit + "B")), .null)
+    }
+
     func testLowerCacheKeepsByteDistinctSpellings() {
         let composed = LoomText.lower(.string("Café"))
         let decomposed = LoomText.lower(.string("Cafe\u{301}"))

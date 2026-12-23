@@ -15,12 +15,7 @@ public enum LoomText {
         if keeps(text, from: 65) { return same(value, text) }
         if isASCII(text) {
             guard text.utf8.count <= VM.stringLimit else { return .null }
-            var bytes = Array(text.utf8)
-            for i in bytes.indices {
-                let byte = bytes[i]
-                if byte &- 65 < 26 { bytes[i] = byte | 0x20 }
-            }
-            return .string(String(decoding: bytes, as: UTF8.self))
+            return .string(text.lowercased())
         }
         if #available(macOS 26, *), keepsLowerScripts(text) { return same(value, text) }
         guard let (lowered, changed) = lowerScriptsResult(text) else { return VM.string(text.lowercased()) }
