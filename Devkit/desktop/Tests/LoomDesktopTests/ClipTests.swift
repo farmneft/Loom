@@ -30,6 +30,8 @@ final class ClipTests: XCTestCase {
         let whole = try shot("Rect().fill(.accent).fillWidth().fillHeight()")
         for y in [0, 8, 17, 28, 32] {
             XCTAssertEqual(try shot("VStack(spacing: 0) { for i in range(5) { Rect().fill(.accent).frame(height: 33) } }.offset(y: \(-y))"), whole, "\(y)")
+            let card = "Rect().fill(.accent).fillWidth().frame(height: 200)"
+            XCTAssertEqual(try shot("ZStack { \(card) }.cornerRadius(8).clip().offset(y: \(-y - 40))"), whole, "card at \(y)")
         }
     }
 
