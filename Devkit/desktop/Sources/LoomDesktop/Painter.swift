@@ -1224,7 +1224,12 @@ final class Painter {
         let name = Self.source(e)
         let mode = e.style.contentMode.isEmpty ? "fill" : e.style.contentMode, tint = palette.ink(e.style.tint)
         if embed?(name, e, c, rect, radii) == true || art?(name, c, rect) == true || hosted(name, c, rect, radii, mode: mode, tint: tint) { return }
-        guard let id = images.picture(name) ?? mediaPlayers.source(name).flatMap({ images.picture($0.identity) }) else {
+        let source = mediaPlayers.source(name)
+        let registered = source.flatMap(images.registeredPicture)
+        let id = source?.kind == "lottie" && source?.isData == true
+            ? registered?.id
+            : images.picture(name) ?? source.flatMap { images.picture($0.identity) }
+        guard let id else {
             if name.hasPrefix("chat-reaction-emoji:") {
                 let block = type.line(String(name.dropFirst(20)), Face(family: Palette.system, size: Double(rect.height) * 0.86, weight: 400), Ink(0, 0, 0))
                 c.text(block, x: Double(rect.midX) - Double(block.size.width) / 2, y: Double(rect.midY) - Double(block.size.height) / 2, width: Double(block.size.width), align: .start)
@@ -1234,7 +1239,7 @@ final class Painter {
             placeholder(name, c, rect, radii)
             return
         }
-        let size = CGSize(width: Double(loom_image_width(id)), height: Double(loom_image_height(id))), played = mediaPlayers.show(e, name, id, at: time)
+        let size = CGSize(width: Double(loom_image_width(id)), height: Double(loom_image_height(id))), played = mediaPlayers.show(e, name, id, revision: registered?.revision, at: time)
         let picture = Self.placed(size, in: rect, mode: mode)
         if !c.image(sampled(id, LoomImageSampling(e.style.sampling), c, picture), rect, picture: picture, radii, time: played?.time ?? time, tint: tint) {
             placeholder(name, c, rect, radii)
