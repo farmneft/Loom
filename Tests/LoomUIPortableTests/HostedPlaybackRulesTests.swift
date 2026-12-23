@@ -81,18 +81,26 @@ final class HostedPlaybackRulesTests: XCTestCase {
         XCTAssertEqual(LoomHostedPlayback.area(CGRect(x: 0, y: 0, width: 100, height: 600), playing: true), CGRect(x: -50, y: -300, width: 200, height: 1200))
     }
 
+    func testViewportEdgesWithoutVisiblePixelsDoNotStartPlayback() {
+        for touching in [cell(-40, 0), cell(400, 0), cell(0, -40), cell(0, 300)] {
+            XCTAssertFalse(LoomHostedPlayback.overlaps(touching, visible))
+        }
+        XCTAssertFalse(LoomHostedPlayback.overlaps(.null, visible))
+        XCTAssertTrue(LoomHostedPlayback.overlaps(cell(399, 0), visible))
+    }
+
     func testTheRangeEndsWhereALayerWouldChangeItsVisibility() {
         let start = CGPoint(x: 7, y: -90)
         for x in stride(from: CGFloat(-60), through: 420, by: 30) {
             for y in stride(from: CGFloat(-90), through: 360, by: 30) {
                 let rect = cell(x, y)
-                let inside = rect.intersects(visible)
+                let inside = LoomHostedPlayback.overlaps(rect, visible)
                 var range = LoomHostedRange()
                 range.limit(rect, inside: inside, of: visible, origin: start)
                 XCTAssertTrue(range.contains(start) || !inside)
                 for dx in stride(from: CGFloat(-450), through: 450, by: 75) {
                     for dy in stride(from: CGFloat(-350), through: 350, by: 35) where range.contains(CGPoint(x: start.x + dx, y: start.y + dy)) {
-                        XCTAssertEqual(rect.offsetBy(dx: dx, dy: dy).intersects(visible), inside, "\(rect) moved by \(dx), \(dy)")
+                        XCTAssertEqual(!rect.offsetBy(dx: dx, dy: dy).intersection(visible).isEmpty, inside, "\(rect) moved by \(dx), \(dy)")
                     }
                 }
             }

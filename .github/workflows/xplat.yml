@@ -2,6 +2,7 @@ name: Cross-platform Loom
 
 on:
   push:
+    branches-ignore: [ci-n8-hosted-visibility]
   pull_request:
   workflow_dispatch:
 

@@ -1,0 +1,24 @@
+name: Hosted visibility on Windows
+
+on:
+  push:
+    branches:
+      - ci-n8-hosted-visibility
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Test hosted media visibility and scroll policy
+        shell: bash
+        run: |
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test -Xlinker /STACK:8388608 --filter 'HostedPlaybackRulesTests|MediaScrollContainerPolicyTests'
