@@ -83,6 +83,22 @@ final class AnimationTests: XCTestCase {
         XCTAssertEqual(look.fill.ink, Ink(0.5, 0, 0.5))
     }
 
+    func testAStrokeIsDrawnAlongItsPath() throws {
+        let stage = try Stage("""
+        state on = false
+        ZStack { Path("M0 0 L100 0").stroke(start: on ? 0.5 : 0, end: on ? 1 : 0.2).border("#ff0000", 4).frame(width: 100, height: 4).animation(duration: 1, curve: "linear").id("box") }
+        """)
+        XCTAssertEqual(try stage.paint(0).look.trim.end, 0.2)
+        try stage.paint(1, ["on": .bool(true)])
+        let half = try stage.paint(1.5)
+        XCTAssertEqual(half.look.trim.start, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(half.look.trim.end, 0.6, accuracy: 1e-9)
+        XCTAssertNotNil(half.wake)
+        let last = try stage.paint(2)
+        XCTAssertEqual(last.look.trim, Trim(.record(["start": .double(0.5)])))
+        XCTAssertNil(last.wake)
+    }
+
     func testDelayAndSpringFollowTheCurve() throws {
         let delayed = try box(".opacity(on ? 1 : 0).animation(duration: 0.5, curve: \"linear\", delay: 0.5)")
         try delayed.paint(0)
@@ -217,5 +233,18 @@ final class AnimationTests: XCTestCase {
         XCTAssertNotEqual(old, new)
         XCTAssertEqual(try shot(animation, click), old)
         XCTAssertEqual(try shot(animation, click + ["--wait", "62"]), new)
+    }
+
+    func testAPictureShowsTheStrokeOnItsWay() throws {
+        func ring(_ end: String, _ modifiers: String = "") throws -> Screen {
+            let source = "state on = false\nZStack { Path(\"M0 0 L80 0 L80 80\").stroke(start: 0, end: \(end)).border(\"#ff0000\", 4).frame(width: 80, height: 80)\(modifiers) }"
+            return try Screen(document: LoomCompiler.compile(source), title: "", size: CGSize(width: 100, height: 100), state: [:])
+        }
+        let screen = try ring("on ? 1 : 0", ".animation(duration: 1, curve: \"linear\")")
+        XCTAssertEqual(try screen.picture(at: 0), try ring("0").picture())
+        screen.show(["on": .bool(true)])
+        screen.frame(screen.initialSize, scale: 1, time: 1)
+        XCTAssertEqual(try screen.picture(at: 1.5), try ring("0.5").picture())
+        XCTAssertEqual(try screen.picture(at: 2), try ring("1").picture())
     }
 }

@@ -124,6 +124,7 @@ struct Shown {
     var fill: Tone
     var border: Double
     var edge: Tone
+    var trim: Trim
 }
 
 final class Animations {
@@ -134,6 +135,7 @@ final class Animations {
         var paint = 0
         var center: Track<CGPoint>, size: Track<CGSize>, padding: Track<Insets>, opacity: Track<Double>, turn: Track<Turn>
         var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>
+        var trim: Track<Trim>
 
         init(_ e: Element, _ look: Shown) {
             element = e
@@ -148,10 +150,12 @@ final class Animations {
             fill = Track(look.fill)
             border = Track(look.border)
             edge = Track(look.edge)
+            trim = Track(look.trim)
         }
 
         var running: Bool {
             center.running || size.running || padding.running || opacity.running || turn.running || radii.running || fill.running || border.running || edge.running
+                || trim.running
         }
     }
 
@@ -221,6 +225,7 @@ final class Animations {
         out.fill = motion.fill.aim(look.fill, state ? hover : recolor, at: time)
         out.border = max(0, motion.border.aim(look.border, curve, at: time))
         out.edge = motion.edge.aim(look.edge, recolor, at: time)
+        out.trim = motion.trim.aim(look.trim, curve, at: time)
         return (out, motion.running)
     }
 }

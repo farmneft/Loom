@@ -376,7 +376,7 @@ final class Painter {
     func shown(_ e: Element) -> (look: Shown, running: Bool) {
         let s = e.style
         return animations.shown(e, Shown(frame: e.frame, padding: Self.stretches(e) ? s.padding : Insets(), opacity: Double(s.opacity), turn: Turn(s), radii: Radii(s, e.frame.size), fill: fill(e), border: Double(s.borderWidth),
-                                         edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil)))
+                                         edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil), trim: Trim(s.stroke)))
     }
 
     private static func stretches(_ e: Element) -> Bool {
@@ -575,7 +575,7 @@ final class Painter {
         let border = shown?.border ?? Double(s.borderWidth)
         guard border > 0 else { return }
         loom_path_begin()
-        inner.trace(vector, node, stroke: s.stroke)
+        inner.trace(vector, node, trim: shown?.trim ?? Trim(s.stroke))
         let dash = s.dash.asList ?? s.dash.fields?["pattern"]?.asList ?? []
         for length in dash.compactMap(\.asDouble) { loom_path_dash(Float(length * c.t.magnitude)) }
         let caps = ["butt": 0, "round": 1, "square": 2], joins = ["miter": 0, "round": 1, "bevel": 2]

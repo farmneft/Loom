@@ -487,7 +487,7 @@ final class HostTests: XCTestCase {
         """).vector.content
         let node = try XCTUnwrap(c.nodes.first { !$0.group })
         var commands: [(VectorVerb, [CGPoint])] = []
-        c.steps(node, stroke: trim) { verb, points in
+        c.steps(node, trim: Trim(trim)) { verb, points in
             commands.append((verb, points.map { CGPoint(x: $0.x, y: $0.y) }))
         }
         return commands
