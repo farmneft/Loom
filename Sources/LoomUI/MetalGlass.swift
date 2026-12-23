@@ -740,7 +740,7 @@ final class LoomMetalGlassBatch {
 
     private func add(_ g: LoomMetalGlassGroup, _ painted: [CGRect], _ clip: CGRect) {
         guard let plan = g.plan(root: root, scale: scale, live: true, gamma: space.gamma) else { return }
-        let bounds = pixels(clip)
+        let bounds = LoomBackdropBatch.pixels(clip, scale: scale)
         guard plan.lensed == nil, let owner = g.owner, LoomMetalGlassBatch.plain(from: owner, to: root), !g.masksOutput, clip.isInfinite || bounds != nil,
               !painted.contains(where: { $0.intersects(plan.canvas) }), !foreign.contains(where: { $0.intersects(plan.canvas) }) else {
             let area = plan.canvas.intersection(clip)
@@ -751,14 +751,6 @@ final class LoomMetalGlassBatch {
         index[ObjectIdentifier(g)] = entries.count
         entries.append(Entry(group: g, plan: plan, below: below, clip: bounds))
         outputs.insert(ObjectIdentifier(g.output))
-    }
-
-    private func pixels(_ clip: CGRect) -> [Int]? {
-        guard !clip.isInfinite else { return nil }
-        guard !clip.isNull else { return [0, 0, 0, 0] }
-        let edges = [clip.minX, clip.minY, clip.maxX, clip.maxY].map { $0 * scale }
-        guard edges.allSatisfy({ abs($0) < 1e6 && abs($0 - $0.rounded()) < 1e-3 }) else { return nil }
-        return edges.map { Int($0.rounded()) }
     }
 
     static func paints(_ l: CALayer) -> Bool {
@@ -837,7 +829,7 @@ final class LoomMetalGlassBatch {
         let below = entries[i].below.compactMap { j in
             entries[j].group.latest.map { l in
                 (texture: l.texture, x: l.origin[0] - plan.originPixels[0], y: l.origin[1] - plan.originPixels[1],
-                 clip: entries[j].clip.map { [$0[0] - plan.originPixels[0], $0[1] - plan.originPixels[1], $0[2] - plan.originPixels[0], $0[3] - plan.originPixels[1]] })
+                 clip: entries[j].clip.map { LoomBackdropBatch.edges($0, from: plan.originPixels) })
             }
         }
         return below.isEmpty || pipelines.over(cb, below, onto: out) ? out : nil
@@ -845,23 +837,17 @@ final class LoomMetalGlassBatch {
 
     private func capture() {
         planned = true
-        var stale = Set<Int>(), box = [Int.max, Int.max, 0, 0], sum = 0
-        for i in entries.indices where content(at: i).stale || entries[i].below.contains(where: stale.contains) {
-            let p = entries[i].plan
-            stale.insert(i)
-            box = [min(box[0], p.originPixels[0]), min(box[1], p.originPixels[1]), max(box[2], p.originPixels[0] + p.width), max(box[3], p.originPixels[1] + p.height)]
-            sum += p.width * p.height
+        let area = LoomBackdropBatch.sharedArea(count: entries.count, stale: { content(at: $0).stale }, below: { entries[$0].below }) {
+            let p = entries[$0].plan
+            return [p.originPixels[0], p.originPixels[1], p.width, p.height]
         }
-        let width = box[2] - box[0], height = box[3] - box[1]
-        guard stale.count > 1, width <= 8192, height <= 8192, width * height <= sum * 3 / 2,
-              let texture = capture([box[0], box[1], width, height], owner: root) else { return }
-        shared = (texture, [box[0], box[1]])
+        guard let area, let texture = capture(area, owner: root) else { return }
+        shared = (texture, [area[0], area[1]])
     }
 
     private func capture(_ px: [Int], owner: AnyObject) -> MTLTexture? {
         guard let first = entries.first, let stop = first.group.owner else { return nil }
-        let k = CGFloat(first.plan.root.scale)
-        let area = CGRect(x: CGFloat(px[0]) / k, y: CGFloat(px[1]) / k, width: CGFloat(px[2]) / k, height: CGFloat(px[3]) / k)
+        let area = LoomBackdropBatch.frame(px, scale: CGFloat(first.plan.root.scale))
         let limit = LoomLayerCopyLimit(stop: stop, skipped: skipped, clip: area)
         guard let copy = LoomLayerCopy(root, presentation: true, limit: limit) else { return nil }
         copiedLayers = limit.copied
