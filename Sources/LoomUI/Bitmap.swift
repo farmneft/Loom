@@ -102,6 +102,11 @@ public final class LoomBitmap {
               let image = CGImage(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: bits * 4,
                                   bytesPerRow: bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: format),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        #if (DEBUG || LOOM_BENCH) && os(macOS)
+        if format == bgra, bits == 8, LoomGPUIHost.enabled {
+            GPUIDisplayImages.rememberSnapshot(image)
+        }
+        #endif
         #if DEBUG
         LoomBitmap.liveLock.lock()
         LoomBitmap.images.add(image)
@@ -227,8 +232,8 @@ final class GPUIDisplayImages {
 
     static let shared = GPUIDisplayImages()
     private static let opaque = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-    private static let filled = NSHashTable<CGImage>(options: [.weakMemory, .objectPointerPersonality])
-    private static let filledLock = NSLock()
+    private static let snapshots = NSHashTable<CGImage>(options: [.weakMemory, .objectPointerPersonality])
+    private static let snapshotLock = NSLock()
     private let lock = NSLock()
     private var images: [Key: [Candidate]] = [:]
 
@@ -276,15 +281,20 @@ final class GPUIDisplayImages {
         return image
     }
 
-    static func isFilled(_ image: CGImage) -> Bool {
-        guard image.bitmapInfo.rawValue == opaque else { return false }
-        filledLock.lock()
-        defer { filledLock.unlock() }
-        return filled.contains(image)
+    fileprivate static func rememberSnapshot(_ image: CGImage) {
+        snapshotLock.lock()
+        snapshots.add(image)
+        snapshotLock.unlock()
+    }
+
+    static func ownsSnapshot(_ image: CGImage) -> Bool {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return snapshots.contains(image)
     }
 
     private static func filling(_ image: CGImage) -> CGImage {
-        guard image.bitmapInfo.rawValue == opaque, !isFilled(image) else { return image }
+        guard image.bitmapInfo.rawValue == opaque, !ownsSnapshot(image) else { return image }
         let width = image.width, height = image.height, row = image.bytesPerRow
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row,
                                       space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return image }
@@ -296,9 +306,7 @@ final class GPUIDisplayImages {
               let made = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row,
                                  space: LoomRasterSpace.sRGB, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
                                  shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent) else { return image }
-        filledLock.lock()
-        filled.add(made)
-        filledLock.unlock()
+        rememberSnapshot(made)
         return made
     }
 
