@@ -690,8 +690,8 @@ final class Painter {
         }) { name, rect, shown in
             var c = c
             c.alpha *= shown
-            let side = min(rect.width, rect.height * 1.25)
-            image(e, face(e, name), c, CGRect(x: x + rect.minX, y: y + rect.midY - side / 2, width: rect.width, height: side), Radii())
+            let own = images.size(name).flatMap { abs($0.width - rect.width) < 1 ? $0.height : nil }, height = own ?? min(rect.width, rect.height * 1.25)
+            image(e, face(e, name), c, CGRect(x: x + rect.minX, y: y + rect.midY - height / 2, width: rect.width, height: height), Radii())
         }
     }
 
