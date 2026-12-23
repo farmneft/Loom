@@ -1,0 +1,1383 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index d282cd6f..ba5d99f6 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -42,7 +42,7 @@ From the bottom up. A layer may depend only on layers below it.
+ - Use `PlatformWindowWatch` to follow the focus, occlusion, minimization and close of one window. Read its `state` and keep playback, decode and read tracking decisions in the feature. Rebind it when the view changes windows and pass `nil` to detach. Tests install `Platform.headless(windows:)` and drive `HeadlessWindows`.
+ - Use `.input` for current events, modifiers, mouse state, key characters and monitors, and for the permission to monitor input in other apps. Keep each monitor's `PlatformObservation` for its lifetime and cancel it when tracking ends. Native menu and drag callbacks can use `input.nativeEvent`.
+ - Use `.screens.screen(for: window.frame)` for display facts and `Window(contentRect:…, platformScreen:)` for placement. Use `.cursor`, `.haptics`, `.sounds` and `.accessibility` for system feedback.
+-- Use `.pasteboard` for the general clipboard. Convert a native editor or drag session's supplied board with `.platformPasteboard` and pass it through the entire operation. Keep file order and duplicates. Send image and document bytes to their XPC decoders.
++- Use `.pasteboard` for the general clipboard. Convert a native editor or drag session's supplied board with `.platformPasteboard` and pass it through the entire operation. Keep file order and duplicates. Send image and document bytes to their XPC decoders. On Windows `WindowsGeneralPasteboard` (`PlatformWindows`) reads and writes the system clipboard: text, links, file lists, PNG bytes and Telegram's own formats. It never decodes a picture and never replaces what another program copied when a later type is added. Named boards stay in memory.
+ - Use `.filePreviews` for the panel that previews a file. It is `nil` on a platform without one, so offer the file's folder there.
+ - Use `.isolatedService(helper)` to parse untrusted bytes in a sandboxed helper. Without a backend it fails closed ([START_HERE §10](START_HERE.md#10-untrusted-data-and-xpc-services)).
+ - Use `.searchIndex` for entries in the system search and for the results people open there. Send a changing list through `PlatformSearchPublisher`, which keeps hidden entries out.
+diff --git a/docs/START_HERE.md b/docs/START_HERE.md
+index 451812ec..12bdcae8 100644
+--- a/docs/START_HERE.md
++++ b/docs/START_HERE.md
+@@ -320,7 +320,7 @@ Each entry is symptom → cause → rule. The commit shows the fix.
+   - **Writing a backend:** implement `IsolatedBackend` and give it to `IsolatedTransport`, which owns the rest. `launch` throws when isolation can't be set up. `launch` and `send` return without waiting for the helper. Deliver `.received` in order from one thread or queue in reads of at most 64 KiB (or one whole message), then `.closed` once. `terminate` ends the process and releases its descriptors. The helper process gives its bytes to an `IsolatedHelperHost`, which runs up to the declared number of requests at once and exits on a bad frame, on a request above that number or 1 s after a time limit; it is created only after the process has checked its own sandbox, because the app sends no input before `ready`.
+   - **macOS backend:** `XPCIsolatedBackend` and `XPCIsolatedHelper` (`IsolatedXPC` in `packages/PlatformMac`, without AppKit) carry the frames as `Data` over NSXPC. A helper process refuses to run outside the App Sandbox, serves one connection and exits with it; the app kills one that ignores `stop` for 0.25 s.
+   - **Linux backend:** `ProcessIsolatedBackend` and `ProcessIsolatedHelper` (`IsolatedProcess` in `packages/PlatformIsolation`) start one fixed executable from a given folder and carry the frames over a private socketpair. The helper starts with that socket as its only open descriptor, an empty environment, and limits on memory (1 GiB), processor time, descriptors and file size. It denies itself all files and network with Landlock and a seccomp allowlist (no new processes, executable memory or signals to other processes, `fcntl` limited to descriptor flags), tries both, and exits if anything still works or the kernel has no Landlock or seccomp filters. The app sends the first byte only after the kernel reports a filter on that process that the app does not have itself (Docker, Flatpak and Snap put one on everything they run), kills a helper that uses more processor time than it was given even when it ignores `SIGXCPU`, kills the helper on teardown and reaps it. A Linux host calls `ProcessIsolatedBackend.install()` once at launch, which puts the backend behind `Platform.current.isolatedService` for helpers in the executable's folder; a helper that can't start or confine itself answers `.unavailable`. Reviewed in [#764](https://github.com/TelegramMessenger/telegram-macos/issues/764).
+-  - **Windows backend:** the same two types start the helper in an AppContainer without capabilities over two anonymous pipes, the only handles it inherits. Every launch gets its own container, `Telegram.IsolatedHelper.<app process>.<launch>`, whose profile is deleted before the helper runs, so a helper has no folder to write to and can't open another helper. It runs on a desktop of its own and can't copy the screen or see the app's windows. Before its first instruction it is placed in a job object that allows one process, 1 GiB and a limited processor time, and ends it when the app goes away. The job doesn't count shared memory, so the app checks the sum every 250 ms and ends a helper above 1 GiB. The app checks the container and the job before resuming it, and the helper checks them again. The helper's folder must be readable by all application packages (`S-1-15-2-1`), or the helper doesn't start and requests answer `.unavailable`. Windows checks processor time only every few seconds, so the request's own time limit is the sharp one. The container can still read what Windows opens to every app: system files, `Program Files` and the user's registry, but it has no way to send them out. A less privileged container (LPAC) would close that, but libdispatch stops a helper that can't start the Windows Runtime. A Windows host calls `ProcessIsolatedBackend.install()` at launch, which puts the backend behind `Platform.current.isolatedService` for helpers in the program's folder; LoomDesktop does it in `WindowsPlatform.install()`. The review is in [#765](https://github.com/TelegramMessenger/telegram-macos/issues/765).
++  - **Windows backend:** the same two types start the helper in an AppContainer without capabilities over two anonymous pipes, the only handles it inherits. Every launch gets its own container, `Telegram.IsolatedHelper.<app process>.<launch>`, whose profile is deleted before the helper runs, so a helper has no folder to write to and can't open another helper. It runs on a desktop of its own and can't copy the screen or see the app's windows. Before its first instruction it is placed in a job object that allows one process, 1 GiB and a limited processor time, and ends it when the app goes away. The job doesn't count shared memory, so the app checks the sum every 250 ms and ends a helper above 1 GiB. The app checks the container and the job before resuming it, and the helper checks them again. The helper's folder must be readable by all application packages (`S-1-15-2-1`), or the helper doesn't start and requests answer `.unavailable`. Windows checks processor time only every few seconds, so the request's own time limit is the sharp one. The container can still read what Windows opens to every app: system files, `Program Files` and the user's registry, but it has no way to send them out. A less privileged container (LPAC) would close that, but libdispatch stops a helper that can't start the Windows Runtime. A Windows host calls `ProcessIsolatedBackend.install()` at launch, which puts the backend behind `Platform.current.isolatedService` for helpers in the program's folder; LoomDesktop does it in `WindowsPlatform.install()`. The review is in [#765](https://github.com/TelegramMessenger/telegram-macos/issues/765). A host can supply `WindowsGeneralPasteboard()` as the `pasteboard` argument to `ProcessIsolatedBackend.install()` to bind the native clipboard to `Platform.current.pasteboard`.
+   - **Android backend:** `ProcessIsolatedBackend()` binds the service `org.telegram.platform.isolated.<helper name>`, a subclass of `IsolatedHelperService` (`packages/PlatformIsolation/Android/java`) that the app declares with `android:isolatedProcess="true"`, `android:exported="false"` and its own `android:process`. The service loads the library of the same name, which exports `isolated_helper_main` and calls `ProcessIsolatedHelper.run` there. The app calls `IsolatedServiceConnection.install(context)` once after loading its library. It refuses a missing, disabled, exported or non-isolated service, and hands over the helper's end of a private socketpair only when Binder reports a caller with an isolated UID. The helper checks its UID, that it can't create a network socket, and limits itself to 1 GiB more address space. An unbind, a Binder death or a closed socket ends the helper. It isn't connected to `Platform.current` yet.
+   - **Testing:** `Platform.headless(isolatedHelpers:)` with `HeadlessIsolatedHelpers` runs the real frames and lifecycle against a handler that replies, fails, crashes, sends raw bytes or stalls. Every backend's tests use the bytes in the `IsolatedServiceFixtures` product (`IsolatedGoldenFrames`) with `IsolatedOperation.echo`; changing them means a new version. `IsolatedBackendChecks` (`packages/PlatformIsolation`) runs those bytes and the crash, stall, cancel, idle, race, concurrency and priority checks against any backend whose helper runs `IsolatedFixture`. `packages/PlatformMac/Harness/IsolatedXPC/run.sh <scratch>` runs them against signed Release XPC services, kills the real helpers mid-request and probes their sandbox; a second argument `build` or `run` does only that half, to build on one Mac and run in the GUI session of another. `packages/PlatformIsolation/Harness/Android/run.sh <scratch>` runs them in an app on the connected emulator.
+ - **Loom documents from outside** (plugins, widgets, files) are source only, compiled in `LoomCompileService` at `user` or `untrusted` trust. Never accept external `.loomb` (plugin export strips them); the only bytecode from outside the bundle is Telegram's own screen updates, signed with the app's update key for one build ([engine/security.md](loom/engine/security.md#downloaded-first-party-screens-telegram)). Code on document execution paths (decoder, runtime, VM) stays memory-safe Swift; the remaining unsafe constructs are inventoried in [engine/unsafe.md](loom/engine/unsafe.md).
+diff --git a/packages/ImageDecodePortable/Sources/ImageDecodeIsolated/ImageDecodeIsolatedService.swift b/packages/ImageDecodePortable/Sources/ImageDecodeIsolated/ImageDecodeIsolatedService.swift
+index 4508d9b3..67a35668 100644
+--- a/packages/ImageDecodePortable/Sources/ImageDecodeIsolated/ImageDecodeIsolatedService.swift
++++ b/packages/ImageDecodePortable/Sources/ImageDecodeIsolated/ImageDecodeIsolatedService.swift
+@@ -94,6 +94,12 @@ public final class ImageDecodeIsolatedClient {
+         self.service = service
+     }
+ 
++    @discardableResult
++    public func decode(_ pasteboard: PlatformPasteboardReading, maximumEdge: Int, timeout: TimeInterval = 10,
++                       completion: @escaping (Result<DecodedImage, IsolatedServiceError>) -> Void) -> IsolatedRequestHandle? {
++        decode(pasteboard.data(forType: .png) ?? Data(), maximumEdge: maximumEdge, timeout: timeout, completion: completion)
++    }
++
+     @discardableResult
+     public func decode(_ input: Data, maximumEdge: Int, frameMilliseconds: Int = 0, timeout: TimeInterval = 10,
+                        completion: @escaping (Result<DecodedImage, IsolatedServiceError>) -> Void) -> IsolatedRequestHandle? {
+diff --git a/packages/ImageDecodePortable/Tests/ImageDecodeIsolatedTests/ImageDecodeIsolatedTests.swift b/packages/ImageDecodePortable/Tests/ImageDecodeIsolatedTests/ImageDecodeIsolatedTests.swift
+index 6bd8612c..6ba85f0e 100644
+--- a/packages/ImageDecodePortable/Tests/ImageDecodeIsolatedTests/ImageDecodeIsolatedTests.swift
++++ b/packages/ImageDecodePortable/Tests/ImageDecodeIsolatedTests/ImageDecodeIsolatedTests.swift
+@@ -54,6 +54,30 @@ final class ImageDecodeIsolatedTests: XCTestCase {
+         XCTAssertEqual(helpers.launchCount(of: IsolatedHelper.imageDecode.name), 1)
+     }
+ 
++    func testPastedPicturesAreDecodedOnlyInTheHelper() throws {
++        func paste(_ client: ImageDecodeIsolatedClient, _ board: PlatformPasteboard) -> Result<DecodedImage, IsolatedServiceError> {
++            let done = expectation(description: "paste")
++            var outcome = Result<DecodedImage, IsolatedServiceError>.failure(.cancelled)
++            client.decode(board, maximumEdge: 64) {
++                outcome = $0
++                done.fulfill()
++            }
++            wait(for: [done], timeout: 5)
++            return outcome
++        }
++        let board = MemoryPasteboard(), name = IsolatedHelper.imageDecode.name, missing = Platform.headless().isolatedService(.imageDecode)
++        board.setString("3x2", forType: .string)
++        XCTAssertEqual(paste(client(), board).failure, .invalidRequest)
++        XCTAssertEqual(helpers.receivedPayloads(of: name).count, 0)
++        board.setData(Data("3x2".utf8), forType: .png)
++        XCTAssertEqual(try paste(client(), board).get().width, 3)
++        XCTAssertEqual(helpers.receivedPayloads(of: name).last?.suffix(3), Data("3x2".utf8))
++        XCTAssertEqual(paste(ImageDecodeIsolatedClient(service: { missing }), board).failure, .unavailable)
++        board.setData(Data("not a picture".utf8), forType: .png)
++        XCTAssertEqual(paste(client(), board).failure, .rejected(.unsupportedInput))
++        XCTAssertEqual(board.data(forType: .png), Data("not a picture".utf8))
++    }
++
+     func testFitsLargeImagesIntoTheRequestedEdge() throws {
+         let image = try decode(client(), "400x100", edge: 100).get()
+         XCTAssertEqual([image.width, image.height], [100, 25])
+diff --git a/packages/PlatformIsolation/Sources/IsolatedProcess/ProcessIsolatedBackend.swift b/packages/PlatformIsolation/Sources/IsolatedProcess/ProcessIsolatedBackend.swift
+index 3b126afe..cf1c0dce 100644
+--- a/packages/PlatformIsolation/Sources/IsolatedProcess/ProcessIsolatedBackend.swift
++++ b/packages/PlatformIsolation/Sources/IsolatedProcess/ProcessIsolatedBackend.swift
+@@ -24,8 +24,8 @@ public final class ProcessIsolatedBackend: IsolatedBackend {
+     private static var programs: URL { Bundle.main.bundleURL }
+     #endif
+ 
+-    public static func install(directory: URL? = nil) {
+-        Platform.install(Platform.headless(isolatedHelpers: ProcessIsolatedBackend(directory: directory ?? programs)))
++    public static func install(directory: URL? = nil, pasteboard: PlatformPasteboard = MemoryPasteboard()) {
++        Platform.install(Platform.headless(isolatedHelpers: ProcessIsolatedBackend(directory: directory ?? programs), pasteboard: pasteboard))
+     }
+ 
+     private func program(_ helper: IsolatedHelper) -> String? {
+diff --git a/packages/PlatformIsolation/Tests/IsolatedProcessTests/IsolatedProcessTests.swift b/packages/PlatformIsolation/Tests/IsolatedProcessTests/IsolatedProcessTests.swift
+index 8074e7e6..bd4b1096 100644
+--- a/packages/PlatformIsolation/Tests/IsolatedProcessTests/IsolatedProcessTests.swift
++++ b/packages/PlatformIsolation/Tests/IsolatedProcessTests/IsolatedProcessTests.swift
+@@ -178,9 +178,10 @@ final class IsolatedProcessTests: XCTestCase {
+     }
+ 
+     func testTheInstalledPlatformParsesInTheSandbox() {
+-        let previous = Platform.current
++        let previous = Platform.current, pasteboard = MemoryPasteboard()
+         defer { Platform.install(previous) }
+-        ProcessIsolatedBackend.install()
++        ProcessIsolatedBackend.install(pasteboard: pasteboard)
++        XCTAssertTrue(Platform.current.pasteboard === pasteboard)
+         XCTAssertEqual(checks().value(Platform.current.isolatedService(IsolatedFixture.helper), IsolatedFixture.file, "/etc/passwd"), EPERM)
+     }
+     #elseif os(Windows)
+diff --git a/packages/PlatformServices/Package.swift b/packages/PlatformServices/Package.swift
+index e699af48..5049d6a1 100644
+--- a/packages/PlatformServices/Package.swift
++++ b/packages/PlatformServices/Package.swift
+@@ -20,7 +20,8 @@ let package = Package(
+     targets: [
+         .target(name: "PlatformServices"),
+         .target(name: "PlatformLinux", dependencies: ["PlatformServices"]),
+-        .target(name: "PlatformWindows", dependencies: ["PlatformServices"]),
++        .target(name: "PlatformWindowsNative"),
++        .target(name: "PlatformWindows", dependencies: ["PlatformServices", "PlatformWindowsNative"]),
+         .target(name: "IsolatedServiceFixtures", path: "Tests/IsolatedServiceFixtures"),
+         .testTarget(name: "PlatformServicesTests", dependencies: ["IsolatedServiceFixtures", "PlatformServices"]),
+         .testTarget(name: "PlatformLinuxTests", dependencies: ["PlatformLinux", "PlatformServices"], exclude: ["Fixtures"]),
+diff --git a/packages/PlatformServices/Sources/PlatformServices/HeadlessPlatform.swift b/packages/PlatformServices/Sources/PlatformServices/HeadlessPlatform.swift
+index 95262867..928b8c36 100644
+--- a/packages/PlatformServices/Sources/PlatformServices/HeadlessPlatform.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/HeadlessPlatform.swift
+@@ -3,7 +3,7 @@ import Foundation
+ final class HeadlessPlatform: PlatformServicing {
+     let workspace: PlatformWorkspace = HeadlessWorkspace()
+     let accessibility: PlatformAccessibility = HeadlessWorkspace()
+-    let pasteboard: PlatformPasteboard = MemoryPasteboard()
++    let pasteboard: PlatformPasteboard
+     let screens: PlatformScreens = HeadlessScreens()
+     let formulaFonts: PlatformFormulaFonts = OpenTypeFormulaFonts()
+     let cursor: PlatformCursor = HeadlessFeedback()
+@@ -26,7 +26,9 @@ final class HeadlessPlatform: PlatformServicing {
+     private let isolatedHelpers: IsolatedBackend
+     private var isolatedServices: [String: IsolatedService] = [:]
+ 
+-    init(windows: HeadlessWindows = HeadlessWindows(), isolatedHelpers: IsolatedBackend = HeadlessIsolatedHelpers(), speech: PlatformSpeech = HeadlessSpeech()) {
++    init(windows: HeadlessWindows = HeadlessWindows(), isolatedHelpers: IsolatedBackend = HeadlessIsolatedHelpers(), speech: PlatformSpeech = HeadlessSpeech(),
++         pasteboard: PlatformPasteboard = MemoryPasteboard()) {
++        self.pasteboard = pasteboard
+         self.isolatedHelpers = isolatedHelpers
+         self.speech = speech
+         let application = HeadlessApplication(windows: windows)
+diff --git a/packages/PlatformServices/Sources/PlatformServices/Platform.swift b/packages/PlatformServices/Sources/PlatformServices/Platform.swift
+index 84d1e7f1..c4f1cda6 100644
+--- a/packages/PlatformServices/Sources/PlatformServices/Platform.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/Platform.swift
+@@ -132,8 +132,9 @@ public enum Platform {
+ 
+     public static func headless(windows: HeadlessWindows = HeadlessWindows(),
+                                 isolatedHelpers: IsolatedBackend = HeadlessIsolatedHelpers(),
+-                                speech: PlatformSpeech = HeadlessSpeech()) -> PlatformServicing {
+-        HeadlessPlatform(windows: windows, isolatedHelpers: isolatedHelpers, speech: speech)
++                                speech: PlatformSpeech = HeadlessSpeech(),
++                                pasteboard: PlatformPasteboard = MemoryPasteboard()) -> PlatformServicing {
++        HeadlessPlatform(windows: windows, isolatedHelpers: isolatedHelpers, speech: speech, pasteboard: pasteboard)
+     }
+ 
+     public static func install(_ services: PlatformServicing) {
+diff --git a/packages/PlatformServices/Sources/PlatformWindows/WindowsClipboard.swift b/packages/PlatformServices/Sources/PlatformWindows/WindowsClipboard.swift
+new file mode 100644
+index 00000000..74c041d6
+--- /dev/null
++++ b/packages/PlatformServices/Sources/PlatformWindows/WindowsClipboard.swift
+@@ -0,0 +1,216 @@
++import Foundation
++import PlatformWindowsNative
++#if os(Windows)
++import WinSDK
++#endif
++
++public enum WindowsClipboardFormat: Hashable {
++    case text
++    case files
++    case named(String)
++
++    static let link = WindowsClipboardFormat.named("UniformResourceLocatorW")
++    static let png = WindowsClipboardFormat.named("PNG")
++    static let concealed = WindowsClipboardFormat.named("ExcludeClipboardContentFromMonitorProcessing")
++
++    var maximumBytes: Int {
++        switch self {
++        case .png: return 16 << 20
++        case .link: return 128 << 10
++        default: return 4 << 20
++        }
++    }
++}
++
++public protocol WindowsClipboardBus: AnyObject {
++    var sequence: UInt32 { get }
++    func open(writing: Bool) -> Bool
++    func close() -> UInt32?
++    func empty() -> Bool
++    func formats() -> [WindowsClipboardFormat]
++    func size(of format: WindowsClipboardFormat) -> Int
++    func read(_ format: WindowsClipboardFormat, count: Int) -> [UInt8]?
++    func write(_ bytes: [UInt8], as format: WindowsClipboardFormat) -> Bool
++}
++
++enum WindowsClipboardCoding {
++    static let maximumPaths = 4096
++    private static let dropHeaderBytes = 20
++
++    static func text(_ string: String) -> [UInt8]? {
++        let limit = WindowsClipboardFormat.text.maximumBytes / 2
++        var units: [UInt16] = []
++        var previous: UInt16 = 0
++        for unit in string.utf16 {
++            guard unit != 0, units.count < limit else { return nil }
++            if unit == 10, previous != 13 { units.append(13) }
++            if previous == 13, unit != 10 { units.append(10) }
++            units.append(unit)
++            previous = unit
++        }
++        if previous == 13 { units.append(10) }
++        return units.count < limit ? bytes(units + [0]) : nil
++    }
++
++    static func text(_ bytes: [UInt8]) -> String? {
++        guard let units = terminated(bytes, from: 0) else { return nil }
++        var result: [UInt16] = []
++        result.reserveCapacity(units.count)
++        for unit in units {
++            if unit == 10, result.last == 13 { result.removeLast() }
++            result.append(unit)
++        }
++        return String(decoding: result, as: UTF16.self)
++    }
++
++    static func link(_ string: String) -> [UInt8]? {
++        guard isLink(string) else { return nil }
++        return bytes(Array(string.utf16) + [0])
++    }
++
++    static func link(_ bytes: [UInt8]) -> String? {
++        terminated(bytes, from: 0).flatMap(exact).flatMap { isLink($0) ? $0 : nil }
++    }
++
++    static func webLink(_ text: String) -> String? {
++        let scheme = text.prefix { $0 != ":" }.lowercased()
++        return ["http", "https"].contains(scheme) && isLink(text) ? text : nil
++    }
++
++    static func files(_ paths: [String]) -> [UInt8]? {
++        guard (1 ... maximumPaths).contains(paths.count), paths.allSatisfy(WindowsFilePath.validWindowsPath) else { return nil }
++        var header = [UInt8](repeating: 0, count: dropHeaderBytes)
++        header[0] = UInt8(dropHeaderBytes)
++        header[16] = 1
++        let drop = header + bytes(paths.flatMap { Array($0.utf16) + [0] } + [0])
++        return drop.count <= WindowsClipboardFormat.files.maximumBytes ? drop : nil
++    }
++
++    static func files(_ bytes: [UInt8]) -> [String]? {
++        guard bytes.count > dropHeaderBytes, bytes[16 ..< 20].contains(where: { $0 != 0 }) else { return nil }
++        var start = bytes.prefix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
++        guard start >= dropHeaderBytes, start < bytes.count else { return nil }
++        var paths: [String] = []
++        while let units = terminated(bytes, from: start) {
++            if units.isEmpty { return paths.isEmpty ? nil : paths }
++            guard paths.count < maximumPaths, let path = exact(units).flatMap(WindowsFilePath.normalizeReturnedPath) else { return nil }
++            paths.append(path)
++            start += (units.count + 1) * 2
++        }
++        return nil
++    }
++
++    private static func isLink(_ string: String) -> Bool {
++        guard string.utf16.count < WindowsClipboardFormat.link.maximumBytes / 2, let colon = string.utf8.firstIndex(of: 58),
++              !string.unicodeScalars.contains(where: { $0.value < 33 || $0.value == 127 || $0.properties.isWhitespace }) else { return false }
++        let scheme = string[..<colon].lowercased(), rest = string[string.utf8.index(after: colon)...]
++        guard scheme.utf8.count > 1, scheme != "file", !rest.isEmpty, scheme.utf8.first.map((97 ... 122).contains) == true,
++              scheme.utf8.allSatisfy({ (97 ... 122).contains($0) || (48 ... 57).contains($0) || [43, 45, 46].contains($0) }) else { return false }
++        guard ["http", "https"].contains(scheme) else { return true }
++        return rest.hasPrefix("//") && rest.dropFirst(2).first.map { !"/?#:".contains($0) } == true
++    }
++
++    private static func bytes(_ units: [UInt16]) -> [UInt8] {
++        var result: [UInt8] = []
++        result.reserveCapacity(units.count * 2)
++        for unit in units {
++            result.append(UInt8(truncatingIfNeeded: unit))
++            result.append(UInt8(unit >> 8))
++        }
++        return result
++    }
++
++    private static func terminated(_ bytes: [UInt8], from start: Int) -> [UInt16]? {
++        var units: [UInt16] = []
++        var index = start
++        while index + 1 < bytes.count {
++            let unit = UInt16(bytes[index]) | UInt16(bytes[index + 1]) << 8
++            if unit == 0 { return units }
++            units.append(unit)
++            index += 2
++        }
++        return nil
++    }
++
++    private static func exact(_ units: [UInt16]) -> String? {
++        let string = String(decoding: units, as: UTF16.self)
++        return string.utf16.elementsEqual(units) ? string : nil
++    }
++}
++
++#if os(Windows)
++public final class WindowsSystemClipboard: WindowsClipboardBus {
++    private static let firstRegisteredFormat: UINT = 0xC000
++    private var window: HWND?
++    private var isWriting = false
++
++    public init() {}
++
++    public var sequence: UInt32 { GetClipboardSequenceNumber() }
++
++    public func open(writing: Bool) -> Bool {
++        let name = Array("STATIC".utf16) + [0]
++        guard let owner = CreateWindowExW(0, name, nil, 0, 0, 0, 0, 0, nil, nil, nil, nil) else { return false }
++        guard OpenClipboard(owner) else {
++            DestroyWindow(owner)
++            return false
++        }
++        (window, isWriting) = (owner, writing)
++        return true
++    }
++
++    public func close() -> UInt32? {
++        defer {
++            if let window { DestroyWindow(window) }
++            window = nil
++        }
++        guard CloseClipboard() else { return nil }
++        let completed = sequence
++        return !isWriting || GetClipboardOwner() == window ? completed : nil
++    }
++
++    public func empty() -> Bool { EmptyClipboard() }
++
++    public func formats() -> [WindowsClipboardFormat] {
++        var result: [WindowsClipboardFormat] = []
++        var identifier = EnumClipboardFormats(0)
++        while identifier != 0 {
++            if identifier == UINT(CF_UNICODETEXT) {
++                result.append(.text)
++            } else if identifier == UINT(CF_HDROP) {
++                result.append(.files)
++            } else if identifier >= Self.firstRegisteredFormat {
++                var name = [UInt16](repeating: 0, count: 256)
++                let count = Int(GetClipboardFormatNameW(identifier, &name, 256))
++                if count > 0 { result.append(.named(String(decoding: name.prefix(count), as: UTF16.self))) }
++            }
++            identifier = EnumClipboardFormats(identifier)
++        }
++        return result
++    }
++
++    public func size(of format: WindowsClipboardFormat) -> Int {
++        Self.identifier(format).map { Int(windows_clipboard_size($0)) } ?? 0
++    }
++
++    public func read(_ format: WindowsClipboardFormat, count: Int) -> [UInt8]? {
++        guard let identifier = Self.identifier(format) else { return nil }
++        var bytes = [UInt8](repeating: 0, count: count)
++        return windows_clipboard_read(identifier, &bytes, Int64(count)) ? bytes : nil
++    }
++
++    public func write(_ bytes: [UInt8], as format: WindowsClipboardFormat) -> Bool {
++        Self.identifier(format).map { windows_clipboard_write($0, bytes, Int64(bytes.count)) } ?? false
++    }
++
++    private static func identifier(_ format: WindowsClipboardFormat) -> UInt32? {
++        switch format {
++        case .text: return UInt32(CF_UNICODETEXT)
++        case .files: return UInt32(CF_HDROP)
++        case let .named(name):
++            let identifier = RegisterClipboardFormatW(Array(name.utf16) + [0])
++            return identifier == 0 ? nil : UInt32(identifier)
++        }
++    }
++}
++#endif
+diff --git a/packages/PlatformServices/Sources/PlatformWindows/WindowsGeneralPasteboard.swift b/packages/PlatformServices/Sources/PlatformWindows/WindowsGeneralPasteboard.swift
+new file mode 100644
+index 00000000..6f16d5c1
+--- /dev/null
++++ b/packages/PlatformServices/Sources/PlatformWindows/WindowsGeneralPasteboard.swift
+@@ -0,0 +1,275 @@
++import Foundation
++import PlatformServices
++
++public final class WindowsGeneralPasteboard: PlatformPasteboard {
++    private typealias Kind = PlatformPasteboardType
++    private typealias Format = WindowsClipboardFormat
++    private typealias Coding = WindowsClipboardCoding
++
++    private static let retryDelays: [TimeInterval] = [0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.064]
++    private static let ownTypePrefix = "Telegram"
++
++    private let bus: WindowsClipboardBus
++    private let isCancelled: () -> Bool
++    private let wait: (TimeInterval) -> Void
++    private let lock = NSRecursiveLock()
++    private var isOpen = false
++    private var seen: UInt32
++    private var changes: Int
++    private var owned: UInt32?
++    private var declared: [PlatformPasteboardType] = []
++    private var published: Set<WindowsClipboardFormat> = []
++
++    public init(bus: WindowsClipboardBus, isCancelled: (() -> Bool)? = nil,
++                wait: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) {
++        (self.bus, self.isCancelled, self.wait) = (bus, isCancelled ?? Self.isTaskCancelled, wait)
++        seen = bus.sequence
++        changes = Int(seen)
++    }
++
++    #if os(Windows)
++    public convenience init() { self.init(bus: WindowsSystemClipboard()) }
++    #endif
++
++    private static func isTaskCancelled() -> Bool {
++        if #available(macOS 10.15, *) { return Task.isCancelled }
++        return false
++    }
++
++    public var changeCount: Int {
++        lock.withLock {
++            if !isOpen { noticeChanges() }
++            return changes
++        }
++    }
++
++    public var types: [PlatformPasteboardType] { reading(offeredTypes) ?? [] }
++    public var hasString: Bool { availableType(from: [.string]) != nil }
++    public var canReadImage: Bool { availableType(from: [.png]) != nil }
++    public var filePaths: [String]? { reading(loadPaths) }
++
++    public var pasteboardItems: [PlatformPasteboardItem] {
++        reading {
++            let types = offeredTypes()
++            if let paths = loadPaths() {
++                return paths.map { PlatformPasteboardItem(types: types, fileURL: WindowsFilePath.fileURL(from: $0, isDirectory: false)) }
++            }
++            return types.isEmpty ? [] : [PlatformPasteboardItem(types: types, fileURL: nil)]
++        } ?? []
++    }
++
++    public func availableType(from types: [PlatformPasteboardType]) -> PlatformPasteboardType? {
++        reading { types.first(where: isUsable) }
++    }
++
++    public func string(forType type: PlatformPasteboardType) -> String? { reading { loadString(type) } }
++
++    public func data(forType type: PlatformPasteboardType) -> Data? {
++        reading {
++            switch Self.format(type) {
++            case .named where type != .url && type != .concealed: return Self.format(type).flatMap(load).map { Data($0) }
++            default: return loadString(type).map { Data($0.utf8) }
++            }
++        }
++    }
++
++    public func clearContents() -> Int { declareTypes([]) }
++
++    public func declareTypes(_ types: [PlatformPasteboardType]) -> Int {
++        lock.withLock {
++            replace([:], declaring: types)
++            return changeCount
++        }
++    }
++
++    public func addTypes(_ types: [PlatformPasteboardType]) -> Int {
++        lock.withLock {
++            let count = changeCount
++            if owned == seen { declare(types) }
++            return count
++        }
++    }
++
++    public func setString(_ string: String, forType type: PlatformPasteboardType) -> Bool {
++        switch type {
++        case .string: return add(Coding.text(string), as: .text, type)
++        case .url: return add(Coding.link(string), as: .link, type)
++        case .fileURL: return add(URL(string: string).flatMap { Self.files([$0]) }, as: .files, type)
++        case .concealed: return add([0], as: .concealed, type)
++        default: return Self.isOwnType(type) && add(Array(string.utf8), as: .named(type.rawValue), type)
++        }
++    }
++
++    public func setData(_ data: Data?, forType type: PlatformPasteboardType) -> Bool {
++        guard let format = Self.format(type) else { return false }
++        guard let data else { return update(format, nil, type) }
++        guard data.count <= format.maximumBytes else { return false }
++        if type == .png || Self.isOwnType(type) { return add(Array(data), as: format, type) }
++        return String(data: data, encoding: .utf8).map { setString($0, forType: type) } ?? false
++    }
++
++    public func writeFileURLs(_ urls: [URL]) -> Bool {
++        guard let files = Self.files(urls) else { return false }
++        return lock.withLock { replace([.files: files], declaring: []) }
++    }
++
++    public func write(fileURLs: [URL], images: [PlatformImage]) -> Bool { writeFileURLs(fileURLs) }
++
++    private static func isOwnType(_ type: PlatformPasteboardType) -> Bool { type.rawValue.hasPrefix(ownTypePrefix) }
++
++    private static func format(_ type: PlatformPasteboardType) -> WindowsClipboardFormat? {
++        switch type {
++        case .string: return .text
++        case .url: return .link
++        case .fileURL, .fileNames: return .files
++        case .png: return .png
++        case .concealed: return .concealed
++        default: return isOwnType(type) ? .named(type.rawValue) : nil
++        }
++    }
++
++    private static func types(_ format: WindowsClipboardFormat) -> [PlatformPasteboardType] {
++        switch format {
++        case .text: return [.string]
++        case .files: return [.fileURL, .fileNames]
++        case let .named(name):
++            for (known, type) in [(Format.link, Kind.url), (.png, .png), (.concealed, .concealed)] {
++                if case let .named(other) = known, other.lowercased() == name.lowercased() { return [type] }
++            }
++            return isOwnType(Kind(name)) ? [Kind(name)] : []
++        }
++    }
++
++    private static func files(_ urls: [URL]) -> [UInt8]? {
++        let paths = urls.compactMap(WindowsFilePath.windowsPath)
++        return paths.count == urls.count ? Coding.files(paths) : nil
++    }
++
++    private func isUsable(_ type: PlatformPasteboardType) -> Bool {
++        guard let format = Self.format(type) else { return false }
++        switch format {
++        case .files: return loadPaths() != nil
++        case .text, .link: return loadString(type) != nil
++        default: return (1 ... format.maximumBytes).contains(bus.size(of: format))
++        }
++    }
++
++    private func offeredTypes() -> [PlatformPasteboardType] {
++        var result = owned == seen ? declared : []
++        for type in bus.formats().flatMap(Self.types) + [.url] where !result.contains(type) && isUsable(type) { result.append(type) }
++        return result
++    }
++
++    private func loadPaths() -> [String]? { load(.files).flatMap(Coding.files) }
++
++    private func loadString(_ type: PlatformPasteboardType) -> String? {
++        switch type {
++        case .string: return load(.text).flatMap(Coding.text)
++        case .url: return load(.link).flatMap(Coding.link) ?? load(.text).flatMap(Coding.text).flatMap(Coding.webLink)
++        case .fileURL: return loadPaths()?.first.flatMap { WindowsFilePath.fileURL(from: $0, isDirectory: false) }?.absoluteString
++        default: return Self.isOwnType(type) ? load(.named(type.rawValue)).flatMap { String(bytes: $0, encoding: .utf8) } : nil
++        }
++    }
++
++    private func load(_ format: WindowsClipboardFormat) -> [UInt8]? {
++        guard !isCancelled() else { return nil }
++        let count = bus.size(of: format)
++        guard (1 ... format.maximumBytes).contains(count), let bytes = bus.read(format, count: count), bytes.count == count else { return nil }
++        return bytes
++    }
++
++    private func noticeChanges() {
++        guard bus.sequence != seen else { return }
++        seen = bus.sequence
++        changes += 1
++    }
++
++    private func opened<T>(writing: Bool, _ body: () -> T?) -> T? {
++        lock.withLock {
++            guard !isOpen else { return nil }
++            isOpen = true
++            defer { isOpen = false }
++            for delay in Self.retryDelays + [0] {
++                guard !isCancelled() else { return nil }
++                if bus.open(writing: writing) {
++                    noticeChanges()
++                    return body()
++                }
++                if delay > 0 { wait(delay) }
++            }
++            return nil
++        }
++    }
++
++    private func reading<T>(_ body: () -> T?) -> T? {
++        opened(writing: false) {
++            let result = body()
++            let rendered = bus.sequence
++            if owned == seen { owned = rendered }
++            seen = rendered
++            _ = bus.close()
++            return isCancelled() ? nil : result
++        }
++    }
++
++    private func declare(_ types: [PlatformPasteboardType]) {
++        for type in types where Self.format(type) != nil && !declared.contains(type) { declared.append(type) }
++    }
++
++    @discardableResult
++    private func replace(_ contents: [WindowsClipboardFormat: [UInt8]], declaring types: [PlatformPasteboardType]) -> Bool {
++        owned = nil
++        let isPublished = opened(writing: true) { () -> Bool in
++            declared = []
++            declare(types)
++            return publish(contents)
++        } ?? false
++        if isPublished { changes += 1 }
++        return isPublished
++    }
++
++    private func add(_ bytes: [UInt8]?, as format: WindowsClipboardFormat, _ type: PlatformPasteboardType) -> Bool {
++        guard let bytes, (1 ... format.maximumBytes).contains(bytes.count) else { return false }
++        return update(format, bytes, type)
++    }
++
++    private func update(_ format: WindowsClipboardFormat, _ bytes: [UInt8]?, _ type: PlatformPasteboardType) -> Bool {
++        opened(writing: true) {
++            var contents: [Format: [UInt8]] = [:]
++            guard owned == seen else { return abandon() }
++            for kept in published where kept != format {
++                guard let value = load(kept) else { return abandon() }
++                contents[kept] = value
++            }
++            contents[format] = bytes
++            if bytes != nil { declare([type]) }
++            return publish(contents)
++        } ?? false
++    }
++
++    private func abandon() -> Bool {
++        _ = bus.close()
++        return false
++    }
++
++    private func publish(_ contents: [WindowsClipboardFormat: [UInt8]]) -> Bool {
++        guard !isCancelled(), bus.empty() else { return abandon() }
++        (owned, published) = (nil, Set(contents.keys))
++        var offers: [(format: Format, bytes: [UInt8])] = []
++        if declared.contains(.concealed) { offers.append((.concealed, [0])) }
++        var order = declared.compactMap(Self.format)
++        order += contents.keys.filter { !order.contains($0) }
++        for format in order where !offers.contains(where: { $0.format == format }) {
++            if let bytes = contents[format] { offers.append((format, bytes)) }
++        }
++        if contents[.text] == nil, let link = contents[.link] { offers.append((.text, link)) }
++        guard offers.allSatisfy({ bus.write($0.bytes, as: $0.format) }) else {
++            _ = bus.empty()
++            return abandon()
++        }
++        seen = bus.sequence
++        guard let sequence = bus.close() else { return false }
++        (seen, owned) = (sequence, sequence)
++        return true
++    }
++}
+diff --git a/packages/PlatformServices/Sources/PlatformWindowsNative/clipboard.c b/packages/PlatformServices/Sources/PlatformWindowsNative/clipboard.c
+new file mode 100644
+index 00000000..62329d6a
+--- /dev/null
++++ b/packages/PlatformServices/Sources/PlatformWindowsNative/clipboard.c
+@@ -0,0 +1,36 @@
++#include "PlatformWindowsNative.h"
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <string.h>
++#pragma comment(lib, "user32.lib")
++
++int64_t windows_clipboard_size(uint32_t format) {
++    HANDLE memory = GetClipboardData(format);
++    return memory ? (int64_t)GlobalSize(memory) : 0;
++}
++
++bool windows_clipboard_read(uint32_t format, uint8_t *bytes, int64_t count) {
++    HANDLE memory = GetClipboardData(format);
++    if (!memory || count <= 0 || GlobalSize(memory) < (SIZE_T)count) return false;
++    const void *source = GlobalLock(memory);
++    if (!source) return false;
++    memcpy(bytes, source, (size_t)count);
++    GlobalUnlock(memory);
++    return true;
++}
++
++bool windows_clipboard_write(uint32_t format, const uint8_t *bytes, int64_t count) {
++    if (count <= 0) return false;
++    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)count);
++    if (!memory) return false;
++    void *target = GlobalLock(memory);
++    if (target) {
++        memcpy(target, bytes, (size_t)count);
++        GlobalUnlock(memory);
++        if (SetClipboardData(format, memory)) return true;
++    }
++    GlobalFree(memory);
++    return false;
++}
++#endif
+diff --git a/packages/PlatformServices/Sources/PlatformWindowsNative/include/PlatformWindowsNative.h b/packages/PlatformServices/Sources/PlatformWindowsNative/include/PlatformWindowsNative.h
+new file mode 100644
+index 00000000..ff4a707a
+--- /dev/null
++++ b/packages/PlatformServices/Sources/PlatformWindowsNative/include/PlatformWindowsNative.h
+@@ -0,0 +1,7 @@
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++
++int64_t windows_clipboard_size(uint32_t format);
++bool windows_clipboard_read(uint32_t format, uint8_t *bytes, int64_t count);
++bool windows_clipboard_write(uint32_t format, const uint8_t *bytes, int64_t count);
+diff --git a/packages/PlatformServices/Tests/PlatformWindowsTests/FakeClipboard.swift b/packages/PlatformServices/Tests/PlatformWindowsTests/FakeClipboard.swift
+new file mode 100644
+index 00000000..c29260b3
+--- /dev/null
++++ b/packages/PlatformServices/Tests/PlatformWindowsTests/FakeClipboard.swift
+@@ -0,0 +1,95 @@
++import Foundation
++@testable import PlatformWindows
++
++final class FakeClipboard: WindowsClipboardBus {
++    private(set) var sequence: UInt32 = 40
++    private(set) var offers: [(format: WindowsClipboardFormat, bytes: [UInt8])] = []
++    private(set) var opens = 0
++    private(set) var isOpen = false
++    var refusedOpens = 0
++    var refusedFormat: WindowsClipboardFormat?
++    var claimedSize: Int?
++    var onRead: (() -> Void)?
++    var onEmpty: (() -> Void)?
++    var onClose: (() -> Void)?
++    private var isWriting = false
++    private var isOwner = false
++    private var isChanged = false
++
++    func offer(_ offers: [(format: WindowsClipboardFormat, bytes: [UInt8])]) {
++        self.offers = offers
++        sequence += 1 + UInt32(offers.count)
++        isOwner = false
++    }
++
++    func render() { sequence += 1 }
++
++    func bytes(_ format: WindowsClipboardFormat) -> [UInt8]? { offers.first { $0.format == format }?.bytes }
++
++    func open(writing: Bool) -> Bool {
++        opens += 1
++        guard !isOpen, refusedOpens == 0 else {
++            refusedOpens -= 1
++            return false
++        }
++        (isOpen, isWriting, isChanged) = (true, writing, false)
++        return true
++    }
++
++    func close() -> UInt32? {
++        precondition(isOpen)
++        isOpen = false
++        if isChanged { sequence += 1 }
++        let completed = sequence
++        onClose?()
++        return isWriting && !isOwner ? nil : completed
++    }
++
++    func empty() -> Bool {
++        precondition(isOpen && isWriting)
++        offers = []
++        sequence += 1
++        (isOwner, isChanged) = (true, true)
++        onEmpty?()
++        return true
++    }
++
++    func formats() -> [WindowsClipboardFormat] {
++        precondition(isOpen)
++        return offers.map(\.format)
++    }
++
++    func size(of format: WindowsClipboardFormat) -> Int {
++        precondition(isOpen)
++        return bytes(format).map { claimedSize ?? $0.count } ?? 0
++    }
++
++    func read(_ format: WindowsClipboardFormat, count: Int) -> [UInt8]? {
++        precondition(isOpen)
++        onRead?()
++        return bytes(format)
++    }
++
++    func write(_ bytes: [UInt8], as format: WindowsClipboardFormat) -> Bool {
++        precondition(isOpen && isWriting && isOwner)
++        guard format != refusedFormat else { return false }
++        offers.append((format, bytes))
++        sequence += 1
++        return true
++    }
++}
++
++enum ClipboardFixture {
++    static let png = Data(base64Encoded: [
++        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAYAAAAMJL+VAAAAyklEQVR4nK3QTU7DMBCA0ZfE+U9aVSAOh8/ne7JgFqWCkqTZPY1mbOmr8DlTZszks53cFCpUmep0JzcxrAs16lOd3MSP",
++        "NZpMU2hO812iOoYJKZNO8UOiJhbaQov2Zf+SKMVCl+kK3Uv+I1EbCz36TH/YTxJ1sTwUBgyH/E+iPpbHzFgYd3tDoiGWJ0yZaZc3JhrjcC7MmDd7R6IpDpfMUlg2eWeiOQ5XrJn1iT+w",
++        "Hkm0xCOXwgWXB7//mB9MtMYj18y1cA2/3fl7/gWgEYrki3Q4uQAAAABJRU5ErkJggg==",
++    ].joined())!
++
++    static func wide(_ units: [UInt16]) -> [UInt8] { units.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] } }
++    static func wide(_ string: String) -> [UInt8] { wide(Array(string.utf16) + [0]) }
++
++    static func drop(_ list: [UInt8], offset: UInt8 = 20, isWide: Bool = true) -> [UInt8] {
++        [offset] + [UInt8](repeating: 0, count: 15) + [isWide ? 1 : 0, 0, 0, 0] + list
++    }
++}
+diff --git a/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsClipboardInteropTests.swift b/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsClipboardInteropTests.swift
+new file mode 100644
+index 00000000..05801a68
+--- /dev/null
++++ b/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsClipboardInteropTests.swift
+@@ -0,0 +1,176 @@
++#if os(Windows)
++import Foundation
++import PlatformServices
++import PlatformWindows
++import WinSDK
++import XCTest
++
++final class WindowsClipboardInteropTests: XCTestCase {
++    private var previous: PlatformServicing!
++    private var board: PlatformPasteboard { Platform.current.pasteboard }
++    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Clipboard \(UUID().uuidString)")
++
++    override func setUpWithError() throws {
++        let environment = ProcessInfo.processInfo.environment
++        try XCTSkipUnless(environment["CI"] != nil || environment["TELEGRAM_CLIPBOARD_TESTS"] == "1", "Replaces the user's clipboard")
++        previous = Platform.current
++        Platform.install(Platform.headless(pasteboard: WindowsGeneralPasteboard()))
++        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
++    }
++
++    override func tearDown() {
++        guard let previous else { return }
++        board.clearContents()
++        Platform.install(previous)
++        try? FileManager.default.removeItem(at: folder)
++    }
++
++    private func start(_ script: String) throws -> (process: Process, output: Pipe) {
++        let system = ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows", process = Process(), output = Pipe()
++        let prelude = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Windows.Forms;"
++            + "function Text($b) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) };"
++            + "function Encoded($s) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) };"
++        let command = Data((prelude + script).utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }).base64EncodedString()
++        process.executableURL = URL(fileURLWithPath: system + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
++        process.arguments = ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", command]
++        process.standardOutput = output
++        try process.run()
++        return (process, output)
++    }
++
++    private func run(_ script: String) throws -> [String] {
++        let (process, output) = try start(script)
++        let data = output.fileHandleForReading.readDataToEndOfFile()
++        process.waitUntilExit()
++        XCTAssertEqual(process.terminationStatus, 0)
++        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
++    }
++
++    private func encoded(_ string: String) -> String { Data(string.utf8).base64EncodedString() }
++    private func decoded(_ line: String) -> String? { Data(base64Encoded: line).flatMap { String(data: $0, encoding: .utf8) } }
++
++    private func makeFiles() throws -> [URL] {
++        try ["z 🎨.txt", "a%20#1.txt", "東京.txt"].map { name in
++            let file = folder.appendingPathComponent(name)
++            try Data(name.utf8).write(to: file)
++            return file
++        }
++    }
++
++    func testAnotherProcessReadsOurText() throws {
++        XCTAssertTrue(board.copy("one\ntwo 👩‍👩‍👧 🦋 東京 e\u{301}"))
++        XCTAssertEqual(try run("Encoded (Get-Clipboard -Raw)").map(decoded), ["one\r\ntwo 👩‍👩‍👧 🦋 東京 e\u{301}"])
++        XCTAssertEqual(board.string(forType: .string), "one\ntwo 👩‍👩‍👧 🦋 東京 e\u{301}")
++    }
++
++    func testWeReadTheTextOfAnotherProcess() throws {
++        let count = board.changeCount
++        _ = try run("Set-Clipboard -Value (Text '\(encoded("one\r\ntwo 👩‍👩‍👧 🦋 東京"))')")
++        XCTAssertGreaterThan(board.changeCount, count)
++        XCTAssertEqual(board.string(forType: .string), "one\ntwo 👩‍👩‍👧 🦋 東京")
++        XCTAssertFalse(board.setString("late", forType: .string))
++        XCTAssertEqual(board.types.first, .string)
++    }
++
++    func testAnotherProcessReadsOurFilesInOrder() throws {
++        let files = try makeFiles()
++        XCTAssertTrue(board.writeFileURLs(files + [files[0]]))
++        let names = try run("foreach ($file in (Get-Clipboard -Format FileDropList)) { Encoded ($file.Name + '|' + $file.Exists) }").map(decoded)
++        XCTAssertEqual(names, (files + [files[0]]).map { $0.lastPathComponent + "|True" })
++    }
++
++    func testWeReadTheFilesOfAnotherProcessInOrder() throws {
++        let files = try makeFiles(), paths = try files.map { try XCTUnwrap(windowsPath($0)) }
++        _ = try run("Set-Clipboard -LiteralPath @(\(paths.map { "(Text '\(encoded($0))')" }.joined(separator: ",")))")
++        let found = try XCTUnwrap(board.filePaths)
++        XCTAssertEqual(found.map { $0.split(separator: "\\").last.map(String.init) }, files.map(\.lastPathComponent))
++        XCTAssertEqual(try board.pasteboardItems.map { try Data(contentsOf: XCTUnwrap($0.fileURL)) }, files.map { Data($0.lastPathComponent.utf8) })
++    }
++
++    private func windowsPath(_ url: URL) -> String? {
++        URLComponents(url: url, resolvingAgainstBaseURL: true).map { String($0.path.dropFirst()).replacingOccurrences(of: "/", with: "\\") }
++    }
++
++    func testPicturesCrossProcessesByteForByte() throws {
++        board.clearContents()
++        XCTAssertTrue(board.setData(ClipboardFixture.png, forType: .png))
++        XCTAssertEqual(try run("[Convert]::ToBase64String([Windows.Forms.Clipboard]::GetData('PNG').ToArray())"), [ClipboardFixture.png.base64EncodedString()])
++        XCTAssertEqual(board.data(forType: .png), ClipboardFixture.png)
++        board.clearContents()
++        _ = try run("$data = New-Object Windows.Forms.DataObject; $bytes = [Convert]::FromBase64String('\(ClipboardFixture.png.base64EncodedString())');"
++            + "$data.SetData('PNG', $false, (New-Object IO.MemoryStream(,$bytes))); [Windows.Forms.Clipboard]::SetDataObject($data, $true)")
++        XCTAssertTrue(board.canReadImage)
++        XCTAssertEqual(board.data(forType: .png), ClipboardFixture.png)
++    }
++
++    func testAnotherProcessReadsOurLinkAndOurMarkForSecrets() throws {
++        board.declareTypes([.url, .concealed])
++        XCTAssertTrue(board.setString("https://telegram.org/?q=🦋", forType: .url))
++        XCTAssertEqual(try run("Encoded (Get-Clipboard -Raw); [Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')").map { decoded($0) ?? $0 },
++                       ["https://telegram.org/?q=🦋", "True"])
++        XCTAssertEqual(board.string(forType: .url), "https://telegram.org/?q=🦋")
++    }
++
++    func testTextThatItsOwnerRendersLateIsReadWithoutCountingAChange() throws {
++        let (process, output) = try start("[Windows.Forms.Clipboard]::SetDataObject((Text '\(encoded("late 🦋"))'), $false); [Console]::Out.WriteLine('ready');"
++            + "$end = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $end) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 5 }")
++        defer {
++            process.terminate()
++            process.waitUntilExit()
++        }
++        XCTAssertTrue(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).contains("ready"))
++        let count = board.changeCount
++        XCTAssertEqual(board.string(forType: .string), "late 🦋")
++        XCTAssertEqual(board.changeCount, count)
++    }
++
++    func testAClipboardHeldByAnotherWindowIsReportedBusy() throws {
++        XCTAssertTrue(board.copy("kept"))
++        let held = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
++        Thread.detachNewThread {
++            let name = Array("STATIC".utf16) + [0]
++            let window = CreateWindowExW(0, name, nil, 0, 0, 0, 0, 0, nil, nil, nil, nil)
++            XCTAssertTrue(OpenClipboard(window))
++            held.signal()
++            release.wait()
++            CloseClipboard()
++            DestroyWindow(window)
++            done.signal()
++        }
++        held.wait()
++        XCTAssertNil(board.string(forType: .string))
++        XCTAssertFalse(board.copy("lost"))
++        release.signal()
++        done.wait()
++        XCTAssertEqual(board.string(forType: .string), "kept")
++    }
++
++    func testHandlesReturnToTheirBaseline() throws {
++        let files = try makeFiles()
++        func handles() -> [DWORD] {
++            var kernel: DWORD = 0
++            GetProcessHandleCount(GetCurrentProcess(), &kernel)
++            return [kernel, GetGuiResources(GetCurrentProcess(), 1), GetGuiResources(GetCurrentProcess(), 0)]
++        }
++        func cycle(_ index: Int) {
++            board.declareTypes([.png, .string, .url])
++            XCTAssertTrue(board.setData(ClipboardFixture.png, forType: .png))
++            XCTAssertTrue(board.setString("cycle \(index) 🦋", forType: .string))
++            XCTAssertTrue(board.setString("https://telegram.org/\(index)", forType: .url))
++            XCTAssertEqual(board.data(forType: .png), ClipboardFixture.png)
++            XCTAssertEqual(board.string(forType: .string), "cycle \(index) 🦋")
++            XCTAssertTrue(board.writeFileURLs(files))
++            XCTAssertEqual(board.filePaths?.count, files.count)
++        }
++        (0 ..< 5).forEach(cycle)
++        let returned = (0 ..< 3).contains { _ in
++            let before = handles()
++            (0 ..< 100).forEach(cycle)
++            let after = handles()
++            print("clipboard: 100 cycles, kernel/user/GDI handles \(before) -> \(after)")
++            return zip(before, after).allSatisfy { $0 >= $1 }
++        }
++        XCTAssertTrue(returned)
++    }
++}
++#endif
+diff --git a/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsGeneralPasteboardTests.swift b/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsGeneralPasteboardTests.swift
+new file mode 100644
+index 00000000..e7006775
+--- /dev/null
++++ b/packages/PlatformServices/Tests/PlatformWindowsTests/WindowsGeneralPasteboardTests.swift
+@@ -0,0 +1,313 @@
++import PlatformServices
++@testable import PlatformWindows
++import XCTest
++
++final class WindowsGeneralPasteboardTests: XCTestCase {
++    private let bus = FakeClipboard()
++    private var cancelled = false
++    private var waits: [TimeInterval] = []
++    private lazy var board = WindowsGeneralPasteboard(bus: bus, isCancelled: { [unowned self] in cancelled }, wait: { [unowned self] in waits.append($0) })
++
++    private func wide(_ string: String) -> [UInt8] { ClipboardFixture.wide(string) }
++
++    func testTextKeepsUnicodeAndUsesWindowsLineBreaks() {
++        let text = "a\nb\r\nc\rd 👩‍👩‍👧 東京 \u{202E}x e\u{301}"
++        XCTAssertTrue(board.copy(text))
++        XCTAssertEqual(bus.bytes(.text), wide("a\r\nb\r\nc\r\nd 👩‍👩‍👧 東京 \u{202E}x e\u{301}"))
++        XCTAssertEqual(board.string(forType: .string), "a\nb\nc\nd 👩‍👩‍👧 東京 \u{202E}x e\u{301}")
++        XCTAssertEqual(board.data(forType: .string), board.string(forType: .string).map { Data($0.utf8) })
++        XCTAssertTrue(board.copy(""))
++        XCTAssertEqual(board.string(forType: .string), "")
++        XCTAssertTrue(board.hasString)
++    }
++
++    func testTextWithANullIsRefusedAndReadUpToIt() {
++        XCTAssertTrue(board.copy("kept"))
++        XCTAssertFalse(board.setString("a\0b", forType: .string))
++        XCTAssertEqual(board.string(forType: .string), "kept")
++        bus.offer([(.text, wide("shown\0hidden"))])
++        XCTAssertEqual(board.string(forType: .string), "shown")
++    }
++
++    func testMalformedTextIsRepairedOrRefused() {
++        bus.offer([(.text, ClipboardFixture.wide([0x61, 0xD83D, 0x62, 0]))])
++        XCTAssertEqual(board.string(forType: .string), "a\u{FFFD}b")
++        bus.offer([(.text, Array(wide("a").dropLast(2)))])
++        XCTAssertNil(board.string(forType: .string))
++        XCTAssertFalse(board.hasString)
++        XCTAssertEqual(board.types, [])
++        bus.offer([(.text, [0x61])])
++        XCTAssertNil(board.string(forType: .string))
++    }
++
++    func testLinksCarryTheirTextForOtherProgramsAndRejectOtherAddresses() {
++        let link = "https://例え.jp/?q=🦋"
++        board.clearContents()
++        XCTAssertTrue(board.setString(link, forType: .url))
++        XCTAssertEqual(bus.offers.map(\.format), [.link, .text])
++        XCTAssertEqual(board.string(forType: .url), link)
++        XCTAssertEqual(board.string(forType: .string), link)
++        XCTAssertTrue(board.setString("Title", forType: .string))
++        XCTAssertEqual(board.string(forType: .string), "Title")
++        XCTAssertEqual(board.string(forType: .url), link)
++        for wrong in ["", "C:\\a", "file:///C:/a", "https:", "https://", "https:///a", "https://a b", "https://a\nb", "no scheme", "1a:b"] {
++            XCTAssertFalse(board.setString(wrong, forType: .url), wrong)
++        }
++        XCTAssertTrue(board.setString("tg://resolve?domain=a", forType: .url))
++    }
++
++    func testABrokenLinkFallsBackToAWebAddressInTheText() {
++        bus.offer([(.link, wide("not a link")), (.text, wide("https://telegram.org/a"))])
++        XCTAssertEqual(board.string(forType: .url), "https://telegram.org/a")
++        XCTAssertEqual(board.types, [.url, .string])
++        bus.offer([(.text, wide("note: buy milk"))])
++        XCTAssertEqual(board.types, [.string])
++        bus.offer([(.text, wide("mailto:a@b"))])
++        XCTAssertNil(board.string(forType: .url))
++    }
++
++    func testFilesKeepTheirOrderAndDuplicates() throws {
++        let paths = ["C:\\Users\\z 🎨\\b.txt", "C:\\a%20#.txt", "\\\\server\\share\\東京.png", "C:\\Users\\z 🎨\\b.txt"]
++        let urls = try paths.map { try XCTUnwrap(WindowsFilePath.fileURL(from: $0, isDirectory: false)) }
++        let before = board.changeCount
++        XCTAssertTrue(board.writeFileURLs(urls))
++        XCTAssertEqual(board.changeCount, before + 1)
++        XCTAssertEqual(bus.bytes(.files), ClipboardFixture.drop(ClipboardFixture.wide(paths.flatMap { Array($0.utf16) + [0] } + [0])))
++        XCTAssertEqual(board.filePaths, paths)
++        XCTAssertEqual(board.pasteboardItems.map(\.fileURL), urls)
++        XCTAssertEqual(board.types, [.fileURL, .fileNames])
++        XCTAssertEqual(board.string(forType: .fileURL), urls[0].absoluteString)
++        board.clearContents()
++        XCTAssertTrue(board.setString(urls[2].absoluteString, forType: .fileURL))
++        XCTAssertEqual(board.filePaths, [paths[2]])
++    }
++
++    func testFileListsThatWindowsCannotNameLeaveTheClipboardAlone() throws {
++        XCTAssertTrue(board.copy("kept"))
++        let good = try XCTUnwrap(URL(string: "file:///C:/a"))
++        for urls in [[], [good, try XCTUnwrap(URL(string: "https://telegram.org"))], [try XCTUnwrap(URL(string: "file:///etc/hosts"))],
++                     Array(repeating: good, count: 4097)] {
++            XCTAssertFalse(board.writeFileURLs(urls))
++        }
++        XCTAssertFalse(board.write(fileURLs: [], images: [.empty]))
++        XCTAssertFalse(board.copyImage(.empty))
++        XCTAssertEqual(board.string(forType: .string), "kept")
++    }
++
++    func testMalformedDropsAreRefusedAsAWhole() {
++        let list = wide("C:\\a") + [0, 0], drops: [[UInt8]] = [
++            [], [20, 0, 0, 0], ClipboardFixture.drop([0, 0]), ClipboardFixture.drop(wide("C:\\a")), ClipboardFixture.drop(list, isWide: false),
++            ClipboardFixture.drop(list, offset: 19), ClipboardFixture.drop(list, offset: 255), ClipboardFixture.drop(Array(list.dropLast())),
++            ClipboardFixture.drop(wide("C:\\a") + wide("..\\b") + [0, 0]), ClipboardFixture.drop(wide("\\\\?\\Volume{1}\\a") + [0, 0]),
++            ClipboardFixture.drop(ClipboardFixture.wide([67, 58, 92, 0xDC00, 0]) + [0, 0]), Array(ClipboardFixture.drop(list).prefix(19)) + [1],
++            [255, 255, 255, 255] + ClipboardFixture.drop(list).dropFirst(4),
++        ]
++        for (index, drop) in drops.enumerated() {
++            bus.offer([(.files, drop), (.text, wide("text"))])
++            XCTAssertNil(board.filePaths, "\(index)")
++            XCTAssertEqual(board.availableType(from: [.fileURL, .string]), .string, "\(index)")
++            XCTAssertEqual(board.types, [.string], "\(index)")
++        }
++        bus.offer([(.files, ClipboardFixture.drop([9, 9] + list, offset: 22))])
++        XCTAssertEqual(board.filePaths, ["C:\\a"])
++    }
++
++    func testPictureBytesPassUntouchedWithinTheirLimit() {
++        for bytes in [ClipboardFixture.png, Data("not a picture\0".utf8), Data(repeating: 7, count: 16 << 20)] {
++            board.clearContents()
++            XCTAssertTrue(board.setData(bytes, forType: .png))
++            XCTAssertEqual(board.data(forType: .png), bytes)
++            XCTAssertTrue(board.canReadImage)
++        }
++        XCTAssertTrue(board.setData(ClipboardFixture.png, forType: .png))
++        XCTAssertFalse(board.setData(Data(count: (16 << 20) + 1), forType: .png))
++        XCTAssertFalse(board.setData(Data(), forType: .png))
++        XCTAssertEqual(board.data(forType: .png), ClipboardFixture.png)
++        XCTAssertTrue(board.setData(nil, forType: .png))
++        XCTAssertFalse(board.canReadImage)
++    }
++
++    func testOversizedAndLyingOffersAreNotRead() {
++        var reads = 0
++        bus.onRead = { reads += 1 }
++        for format in [WindowsClipboardFormat.png, .text, .link, .files, .named("TelegramTextPboardType")] {
++            bus.offer([(format, wide("https://a"))])
++            for size in [format.maximumBytes + 1, Int.max, -1] {
++                bus.claimedSize = size
++                XCTAssertEqual(board.types, [])
++            }
++        }
++        XCTAssertEqual(reads, 0)
++        bus.claimedSize = 5
++        XCTAssertNil(board.data(forType: .png))
++        bus.claimedSize = nil
++        XCTAssertFalse(board.setString(String(repeating: "a", count: 2 << 20), forType: .string))
++        XCTAssertFalse(board.setData(Data(count: (4 << 20) + 1), forType: .string))
++    }
++
++    func testReadersChooseTheirFormatAndTypesKeepTheOfferedOrder() {
++        bus.offer([(.png, Array(ClipboardFixture.png)), (.named("Other"), [1]), (.text, wide("t")), (.files, ClipboardFixture.drop(wide("C:\\a") + [0, 0]))])
++        XCTAssertEqual(board.types, [.png, .string, .fileURL, .fileNames])
++        XCTAssertEqual(board.availableType(from: [.html, .fileURL, .string]), .fileURL)
++        XCTAssertEqual(board.availableType(from: [.string, .fileURL]), .string)
++        XCTAssertNil(board.availableType(from: [.html, .rtf, .tiff]))
++        board.declareTypes([.png, .string, .html])
++        XCTAssertTrue(board.setString("t", forType: .string))
++        XCTAssertTrue(board.setData(ClipboardFixture.png, forType: .png))
++        XCTAssertEqual(bus.offers.map(\.format), [.png, .text])
++        XCTAssertEqual(board.types, [.png, .string])
++        XCTAssertFalse(board.setString("<b>", forType: .html))
++    }
++
++    func testTelegramFormatsStayOpaque() {
++        let type = PlatformPasteboardType("TelegramTextPboardType"), data = Data([0, 255, 0, 1])
++        board.declareTypes([type, .string])
++        XCTAssertTrue(board.setData(data, forType: type))
++        XCTAssertTrue(board.setString("plain", forType: .string))
++        XCTAssertEqual(board.data(forType: type), data)
++        XCTAssertEqual(board.types, [type, .string])
++    }
++
++    func testSecretsAskWindowsNotToKeepThem() {
++        board.declareTypes([.string, .concealed])
++        XCTAssertTrue(board.setString("password", forType: .string))
++        XCTAssertEqual(bus.offers.map(\.format), [.concealed, .text])
++        XCTAssertTrue(board.setString("password", forType: .concealed))
++        XCTAssertEqual(bus.bytes(.concealed), [0])
++        XCTAssertTrue(board.copy("public"))
++        XCTAssertEqual(bus.offers.map(\.format), [.text])
++    }
++
++    func testChangesAreCountedOncePerCopyAndForeignChange() {
++        let start = board.changeCount
++        XCTAssertEqual(board.declareTypes([.string]), start + 1)
++        XCTAssertTrue(board.setString("a", forType: .string))
++        XCTAssertEqual(board.addTypes([.url]), start + 1)
++        XCTAssertTrue(board.setString("https://a", forType: .url))
++        XCTAssertEqual(board.string(forType: .string), "a")
++        XCTAssertEqual(board.changeCount, start + 1)
++        bus.offer([(.text, wide("b"))])
++        XCTAssertEqual(board.changeCount, start + 2)
++        XCTAssertEqual(board.changeCount, start + 2)
++    }
++
++    func testRenderingADelayedOfferIsNotAChange() {
++        bus.offer([(.text, wide("late"))])
++        let count = board.changeCount
++        bus.onRead = { [bus] in bus.render() }
++        XCTAssertEqual(board.string(forType: .string), "late")
++        XCTAssertEqual(board.changeCount, count)
++    }
++
++    func testABusyClipboardIsRetriedAndThenLeftAlone() {
++        XCTAssertTrue(board.copy("kept"))
++        bus.refusedOpens = 3
++        XCTAssertEqual(board.string(forType: .string), "kept")
++        XCTAssertEqual(waits, [0.001, 0.002, 0.004])
++        let opens = bus.opens, count = board.changeCount
++        bus.refusedOpens = 8
++        XCTAssertFalse(board.setString("lost", forType: .string))
++        XCTAssertEqual(bus.opens, opens + 8)
++        XCTAssertEqual(waits.count, 10)
++        XCTAssertEqual(board.changeCount, count)
++        XCTAssertEqual(board.string(forType: .string), "kept")
++    }
++
++    func testACopyThatCouldNotClearDoesNotMixWithTheOldContents() {
++        board.clearContents()
++        XCTAssertTrue(board.setString("https://old", forType: .url))
++        bus.refusedOpens = 8
++        XCTAssertFalse(board.copy("new"))
++        XCTAssertEqual(board.string(forType: .string), "https://old")
++    }
++
++    func testAnotherOwnerIsNeverOverwrittenByALaterFormat() {
++        XCTAssertFalse(board.setString("nobody cleared", forType: .string))
++        board.declareTypes([.string, .png])
++        XCTAssertTrue(board.setString("ours", forType: .string))
++        bus.offer([(.text, wide("theirs"))])
++        XCTAssertFalse(board.setData(ClipboardFixture.png, forType: .png))
++        board.addTypes([.url])
++        XCTAssertEqual(board.types, [.string])
++        XCTAssertEqual(board.string(forType: .string), "theirs")
++    }
++
++    func testLosingTheClipboardWhileClosingFailsTheCopy() {
++        let theirs = wide("theirs")
++        bus.onClose = { [bus] in
++            bus.onClose = nil
++            bus.offer([(.text, theirs)])
++        }
++        let before = board.changeCount
++        board.clearContents()
++        XCTAssertFalse(board.setString("ours", forType: .string))
++        XCTAssertGreaterThan(board.changeCount, before)
++        XCTAssertEqual(board.string(forType: .string), "theirs")
++    }
++
++    func testAFailedWriteLeavesNoHalfOffer() {
++        board.declareTypes([.string, .png])
++        XCTAssertTrue(board.setString("t", forType: .string))
++        bus.refusedFormat = .png
++        XCTAssertFalse(board.setData(ClipboardFixture.png, forType: .png))
++        XCTAssertTrue(bus.offers.isEmpty)
++        XCTAssertFalse(bus.isOpen)
++        bus.refusedFormat = nil
++        XCTAssertTrue(board.copy("again"))
++    }
++
++    func testCancellationStopsBeforeTheClipboardIsTouched() {
++        XCTAssertTrue(board.copy("kept"))
++        let opens = bus.opens
++        cancelled = true
++        XCTAssertFalse(board.copy("new"))
++        XCTAssertNil(board.string(forType: .string))
++        XCTAssertEqual(bus.opens, opens)
++        cancelled = false
++        XCTAssertTrue(board.copy("kept"))
++        bus.onRead = { [unowned self] in cancelled = true }
++        XCTAssertNil(board.string(forType: .string))
++        cancelled = false
++        XCTAssertFalse(board.setString("https://a", forType: .url))
++        cancelled = false
++        bus.onRead = nil
++        XCTAssertFalse(bus.isOpen)
++        XCTAssertEqual(board.string(forType: .string), "kept")
++        XCTAssertEqual(bus.offers.map(\.format), [.text])
++        bus.onEmpty = { [unowned self] in cancelled = true }
++        XCTAssertTrue(board.setString("finished", forType: .string))
++        cancelled = false
++        XCTAssertEqual(board.string(forType: .string), "finished")
++    }
++
++    func testCancellationEndsTheWaitForABusyClipboard() {
++        bus.refusedOpens = 8
++        let board = WindowsGeneralPasteboard(bus: bus, isCancelled: { [unowned self] in cancelled }, wait: { [unowned self] _ in cancelled = true })
++        XCTAssertNil(board.string(forType: .string))
++        XCTAssertEqual(bus.opens, 1)
++    }
++
++    func testACallbackDuringAReadCannotReenter() {
++        bus.offer([(.text, wide("outer"))])
++        var inner: String?
++        bus.onRead = { [unowned self] in
++            bus.onRead = nil
++            inner = board.string(forType: .string)
++        }
++        XCTAssertEqual(board.string(forType: .string), "outer")
++        XCTAssertNil(inner)
++    }
++
++    func testNamedBoardsStayApartFromTheClipboard() {
++        let platform = Platform.headless(pasteboard: board)
++        XCTAssertTrue(platform.pasteboard === board)
++        XCTAssertTrue(platform.pasteboard.copy("general"))
++        let sequence = bus.sequence
++        let first = platform.pasteboard(named: "drag"), second = platform.pasteboard(named: "find")
++        XCTAssertTrue(first.copy("dragged"))
++        XCTAssertNil(second.string(forType: .string))
++        XCTAssertTrue(platform.pasteboard(named: "drag") === first)
++        XCTAssertEqual(bus.sequence, sequence)
++        XCTAssertEqual(platform.pasteboard.string(forType: .string), "general")
++    }
++}
+diff --git a/tools/portable-client/Hosts/ClientApp/main.swift b/tools/portable-client/Hosts/ClientApp/main.swift
+index 23f93fe4..38231ee8 100644
+--- a/tools/portable-client/Hosts/ClientApp/main.swift
++++ b/tools/portable-client/Hosts/ClientApp/main.swift
+@@ -5,6 +5,9 @@ import Foundation
+ import IsolatedProcess
+ import SwiftSignalKit
+ import TelegramCore
++#if os(Windows)
++import PlatformWindows
++#endif
+ 
+ struct ClientOptions {
+     static let usage = "usage: ClientApp [--root folder] [--documents folder] [--sample] [--production] [--walk chats] [--size WxH] [--scale n] [--theme Day|Night] [--verbose] [--shot out.png] [steps] | --compile app"
+@@ -46,7 +49,9 @@ if options.rest.contains("--help") {
+     exit(0)
+ }
+ 
+-#if !os(macOS)
++#if os(Windows)
++ProcessIsolatedBackend.install(pasteboard: WindowsGeneralPasteboard())
++#elseif !os(macOS)
+ ProcessIsolatedBackend.install()
+ #endif
+ 
+diff --git a/tools/portable-client/Package.swift b/tools/portable-client/Package.swift
+index 75018c32..b0b10deb 100644
+--- a/tools/portable-client/Package.swift
++++ b/tools/portable-client/Package.swift
+@@ -206,6 +206,8 @@ let package = Package(
+         loom("LoomCompiler", ["LoomGeometry", "LoomCore", "LoomGame", "LoomTiledImport"], resources: [.copy("Docs")]),
+         module("LoomTelegramAPI", ["LoomCore"]),
+         .target(name: "PlatformServices", path: "Sources/PlatformServices", swiftSettings: [.swiftLanguageMode(.v5)]),
++        .target(name: "PlatformWindowsNative", path: "Sources/PlatformWindowsNative"),
++        .target(name: "PlatformWindows", dependencies: ["PlatformServices", "PlatformWindowsNative"], path: "Sources/PlatformWindows", swiftSettings: [.swiftLanguageMode(.v5)]),
+         .target(name: "IsolatedProcessNative", path: "Sources/IsolatedProcessNative"),
+         .target(name: "IsolatedProcess", dependencies: ["IsolatedProcessNative", "PlatformServices"], path: "Sources/IsolatedProcess", swiftSettings: [.swiftLanguageMode(.v5)]),
+         .target(name: "ImageDecodeIsolated", dependencies: ["PlatformServices"], path: "Sources/ImageDecodeIsolated", swiftSettings: [.swiftLanguageMode(.v5)]),
+@@ -235,6 +237,7 @@ let package = Package(
+             dependencies: [
+                 "AlbumGeometry", "ClientDownloads", "ClientSession", "ClientUploads", "ClientNative", "ClientPlatform", "CLoomHost", "LoomTelegramAPI", "TelegramCore", "Postbox", "SwiftSignalKit", "PortableFoundation",
+                 "LoomCore", "LoomCompiler", "ImageDecodeIsolated", "MediaPlayback", "IsolatedProcess", "PlatformServices",
++                .target(name: "PlatformWindows", condition: .when(platforms: [.windows])),
+             ],
+             path: "Sources/ClientApp",
+             swiftSettings: portable + [.define("LOOM_CAPTURE")],
+diff --git a/tools/portable-client/stage.py b/tools/portable-client/stage.py
+index 453fa12b..3d575df2 100644
+--- a/tools/portable-client/stage.py
++++ b/tools/portable-client/stage.py
+@@ -54,6 +54,8 @@ PORTABLE = {
+     "AlbumGeometry": PACKAGES / "ChatCore/Sources/AlbumGeometry",
+     "ClientDownloads/ChatPhotoBatchWriter.swift": PACKAGES / "ChatUI/Sources/ChatUI/ChatPhotoBatchWriter.swift",
+     "PlatformServices": PACKAGES / "PlatformServices/Sources/PlatformServices",
++    "PlatformWindows": PACKAGES / "PlatformServices/Sources/PlatformWindows",
++    "PlatformWindowsNative": PACKAGES / "PlatformServices/Sources/PlatformWindowsNative",
+     "IsolatedProcessNative": PACKAGES / "PlatformIsolation/Sources/IsolatedProcessNative",
+     "IsolatedProcess": PACKAGES / "PlatformIsolation/Sources/IsolatedProcess",
+     "ImageDecodeIsolated": PACKAGES / "ImageDecodePortable/Sources/ImageDecodeIsolated",
