@@ -34,6 +34,8 @@ jobs:
           cargo rustc --release --locked --lib --crate-type cdylib --features capture
           cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
       - name: Run clipboard tests with the real PlatformServices packages
+        env:
+          LOOM_CLIPBOARD_SMOKE: '1'
         shell: bash
         run: |
           export LOOM_HOST_LIBRARY="$(cygpath -m "$PWD/Devkit/gpui/target/release")"
