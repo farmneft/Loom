@@ -57,4 +57,22 @@ final class PagerTests: XCTestCase {
         screen.show(["page": .int(1)])
         XCTAssertEqual(pages(at: 6), ["second"])
     }
+
+    func testAStripOverThePagesKeepsItsSwipes() throws {
+        let screen = try open("""
+        state page = 0
+        ZStack(alignment: .top) {
+            Pager(selection: $page) { Media("0"); Media("1") }.fillWidth().fillHeight()
+            VStack(spacing: 0) {
+                Rect().frame(width: 200, height: 40).blocksPaging()
+                Rect().frame(width: 200, height: 40)
+            }
+        }
+        """)
+        screen.scroll(CGPoint(x: 100, y: 20), dx: -50, dy: 0, precise: true)
+        XCTAssertEqual(painted(screen, after: 0), ["0": 0])
+        time += 1
+        screen.scroll(CGPoint(x: 100, y: 60), dx: -50, dy: 0, precise: true)
+        XCTAssertEqual(painted(screen, after: 0), ["0": -50, "1": 150])
+    }
 }

@@ -1524,7 +1524,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 return true
             }
         }
-        if runtime.hasSwallowsScroll, let top = hit(runtime.root, p, { _, _ in true })?.element, Self.chain(top).contains(where: { $0.style.swallowsScroll }) {
+        if runtime.hasSwallowsScroll, isUnder(p, \.swallowsScroll) {
             if pointerChanged { hoverAfterScroll(p) }
             return true
         }
@@ -1538,12 +1538,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var targets: [ScrollTarget] = []
         var elements: [String: Element] = [:]
         var node = hit(runtime.root, p) { e, _ in e.kind == .scroll || e.kind == .hscroll }?.element
+        let holdsPages = node != nil && runtime.hasBlocksPaging && isUnder(p, \.blocksPaging)
         while let e = node {
             if e.kind == .scroll {
                 let id = String(describing: ObjectIdentifier(e))
                 targets.append(ScrollTarget(id: id, axis: .vertical, offset: Double(e.scrollOffset.y), maxOffset: Double(max(0, e.maxScrollOffset))))
                 elements[id] = e
-            } else if e.kind == .hscroll, !(e.isPager && e.style.disabled) {
+            } else if e.kind == .hscroll, !(e.isPager && (e.style.disabled || holdsPages)) {
                 let id = String(describing: ObjectIdentifier(e))
                 var target = ScrollTarget(id: id, axis: .horizontal, offset: Double(e.scrollOffset.x), maxOffset: Double(max(0, e.contentSize.width - e.frame.width)))
                 target.mapsVerticalWheel = !e.isPager && !e.style.stripWheel
@@ -1681,6 +1682,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func firePage(_ pager: Element, position: CGFloat, animated: Bool) {
         guard let action = pager.style.onPage else { return }
         runtime.perform(action: action, on: pager, arguments: [.double(Double(position)), .bool(animated)])
+    }
+
+    private func isUnder(_ p: CGPoint, _ flag: KeyPath<ElementStyle, Bool>) -> Bool {
+        hit(runtime.root, p, { _, _ in true }).map { Self.chain($0.element).contains { $0.style[keyPath: flag] } } ?? false
     }
 
     private static func chain(_ e: Element) -> UnfoldFirstSequence<Element> { sequence(first: e) { $0.parent } }
