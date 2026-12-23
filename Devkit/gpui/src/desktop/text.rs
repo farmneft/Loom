@@ -1,6 +1,6 @@
 use gpui::{
-    Bounds, Font, FontFeatures, FontStyle, FontWeight, Hsla, LineLayout, SharedString, TextRun,
-    UnderlineStyle, StrikethroughStyle, Window, WindowTextSystem, fill, font, point, px, rgba, size,
+    Bounds, Font, FontFeatures, FontStyle, FontWeight, Hsla, LineLayout, Pixels, ShapedGlyph, ShapedRun, SharedString,
+    TextRun, UnderlineStyle, StrikethroughStyle, Window, WindowTextSystem, fill, font, point, px, rgba, size,
 };
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
 use safer_ffi::prelude::*;
@@ -172,7 +172,7 @@ impl Shaper<'_> {
     fn segment(&self, x: f32, text: &str, start: usize, styles: Vec<(usize, Style)>) -> Segment {
         let clean = clean_line(text);
         let size = px(styles[0].1.size);
-        let layout = if let [(len, style)] = styles.as_slice() {
+        let mut layout = if let [(len, style)] = styles.as_slice() {
             let run = [plain_run(*len, &style.font)];
             self.system.layout_line(clean, size, &run, None)
         } else if styles.len() <= 4 {
@@ -196,9 +196,10 @@ impl Shaper<'_> {
             }
             layout
         };
-        let glyphs: usize = layout.runs.iter().map(|r| r.glyphs.len()).sum();
-        let width = f32::from(layout.width) + styles[0].1.kern * glyphs as f32;
-        Segment { x, width, start, len: text.len(), layout: Some(layout), styles }
+        if styles[0].1.kern != 0. {
+            layout = Arc::new(spaced(&layout, px(styles[0].1.kern)));
+        }
+        Segment { x, width: layout.width.into(), start, len: text.len(), layout: Some(layout), styles }
     }
 
     fn trimmed(&self, range: Range<usize>) -> Range<usize> {
@@ -302,6 +303,19 @@ fn runs(styles: &[(usize, Style)], splits: &[usize]) -> Vec<TextRun> {
         .collect()
 }
 
+fn spaced(layout: &LineLayout, kern: Pixels) -> LineLayout {
+    let mut moved = px(0.);
+    let mut space = |run: &ShapedRun| ShapedRun {
+        font_id: run.font_id,
+        glyphs: run.glyphs.iter().map(|glyph| {
+            let position = point(glyph.position.x + moved, glyph.position.y);
+            moved += kern;
+            ShapedGlyph { position, ..glyph.clone() }
+        }).collect(),
+    };
+    LineLayout { runs: layout.runs.iter().map(&mut space).collect(), width: layout.width + moved, ..*layout }
+}
+
 fn changes_inside_glyphs(layout: &LineLayout, styles: &[(usize, Style)]) -> Vec<usize> {
     let changes = &styles[..styles.len() - 1];
     if changes.is_empty() {
@@ -326,11 +340,10 @@ impl Line {
                 advances.push((s.start, s.width));
                 continue;
             };
-            let kern = s.styles[0].1.kern;
             let mut glyphs = layout.runs.iter().flat_map(|r| r.glyphs.iter()).peekable();
             while let Some(glyph) = glyphs.next() {
                 let end = glyphs.peek().map_or(layout.width, |next| next.position.x);
-                advances.push((s.start + glyph.index, f32::from(end - glyph.position.x) + kern));
+                advances.push((s.start + glyph.index, f32::from(end - glyph.position.x)));
             }
         }
         advances.sort_by_key(|(i, _)| *i);
@@ -357,8 +370,7 @@ impl Line {
                 let Some(layout) = &s.layout else {
                     return if local * 2. < s.width { s.start } else { s.start + s.len };
                 };
-                let scale = f32::from(layout.width) / s.width.max(0.001);
-                return s.start + layout.closest_index_for_x(px(local * scale)).min(s.len);
+                return s.start + layout.closest_index_for_x(px(local)).min(s.len);
             }
         }
         self.row.range.end
@@ -367,14 +379,7 @@ impl Line {
 
 impl Segment {
     fn offset(&self, index: usize) -> f32 {
-        let Some(layout) = &self.layout else { return 0. };
-        let kern = self.styles[0].1.kern;
-        let before = if kern == 0. {
-            0
-        } else {
-            layout.runs.iter().flat_map(|r| r.glyphs.iter()).filter(|g| g.index < index).count()
-        };
-        f32::from(layout.x_for_index(index)) + kern * before as f32
+        self.layout.as_ref().map_or(0., |layout| layout.x_for_index(index).into())
     }
 
     fn style(&self, index: usize) -> &Style {
@@ -410,12 +415,10 @@ impl Block {
                     window.paint_strikethrough(point(left, px(baseline - style.size * scale * 0.28)), width, &line);
                 }
             }
-            let kern = s.styles[0].1.kern;
-            let mut painted = 0;
             for run in &layout.runs {
                 for glyph in run.glyphs.iter() {
                     let style = s.style(glyph.index);
-                    let gx = s.x + f32::from(glyph.position.x) + kern * painted as f32;
+                    let gx = s.x + f32::from(glyph.position.x);
                     let origin = point(px(x + gx * scale), px(baseline + f32::from(glyph.position.y) * scale));
                     let side = px(style.size * scale);
                     let color = ink.unwrap_or(style.color).opacity(opacity);
@@ -429,7 +432,6 @@ impl Block {
                     if let Err(e) = result {
                         eprintln!("Loom text: {e}");
                     }
-                    painted += 1;
                 }
             }
         }
@@ -832,6 +834,23 @@ mod tests {
             ));
             let direct = system.layout_line(SharedString::from(expected), px(13.), &runs(&expected_styles, &[]), None);
             assert!(Arc::ptr_eq(expected_segment.layout.as_ref().unwrap(), &direct));
+        }
+    }
+
+    #[test]
+    fn a_point_in_spaced_text_finds_the_letter_drawn_there() {
+        let system = system();
+        let text = "iiiiiiiiWWWWWWWW";
+        let line = |kern: f32| {
+            let spans = [Span { range: 0..text.len(), style: style(400., kern) }];
+            Shaper { system: &system, text, spans: &spans }.shape(0..text.len())
+        };
+        let spaced = line(5.);
+        assert!((spaced.width - line(0.).width - 5. * text.len() as f32).abs() < 0.01);
+        for i in 0..text.len() {
+            let (left, right) = (spaced.x(i), spaced.x(i + 1));
+            assert_eq!(spaced.index(left + (right - left) * 0.25), i);
+            assert_eq!(spaced.index(left + (right - left) * 0.75), i + 1);
         }
     }
 }
