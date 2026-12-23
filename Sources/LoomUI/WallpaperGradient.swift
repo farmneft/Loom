@@ -205,9 +205,7 @@ extension LoomWallpaperLayer {
     var tiles: [LoomWallpaperPart] { (sublayers ?? []).compactMap { $0 as? LoomWallpaperPart } }
 }
 
-enum LoomWallpaperBackground {
-    static let stops = 9
-
+extension LoomWallpaperBackground {
     static func pointSize(_ image: CGImage?, scale: CGFloat) -> CGSize {
         guard let image else { return .zero }
         let s = max(1, scale)
@@ -236,23 +234,13 @@ enum LoomWallpaperBackground {
         }
         var colors: [CGColor] = []
         var locations: [NSNumber] = []
-        for i in 0 ..< stops {
-            let f = CGFloat(i) / CGFloat(stops - 1)
-            var c = (0 ..< 4).map { from[$0] + (to[$0] - from[$0]) * f }
+        for stop in linearStops(from: from, to: to) {
+            var c = stop.components
             guard let color = CGColor(colorSpace: device, components: &c) else { return ([bottom, top], nil) }
             colors.append(color)
-            locations.append(NSNumber(value: Double(f)))
+            locations.append(NSNumber(value: Double(stop.location)))
         }
         return (colors, locations)
-    }
-
-    static func points(size: CGSize, rotation: CGFloat) -> (CGPoint, CGPoint) {
-        let angle = rotation * .pi / 180
-        let x = size.width * sin(angle) / size.height
-        let y = cos(angle)
-        let length = x * x + y * y
-        let dx = x / length / 2, dy = y / length / 2
-        return (CGPoint(x: 0.5 - dx, y: 0.5 + dy), CGPoint(x: 0.5 + dx, y: 0.5 - dy))
     }
 
     static func applyLinear(_ layer: LoomWallpaperLayer, top: CGColor, bottom: CGColor, rotation: CGFloat, curve: LoomCurve? = nil) {
@@ -275,39 +263,13 @@ enum LoomWallpaperBackground {
         g.endPoint = b
     }
 
-    static func tileRects(bounds: CGSize, image: CGSize, tiled: Bool) -> [CGRect] {
-        let frame = CGSize(width: bounds.width, height: max(500, bounds.height))
-        guard image.width > 0, image.height > 0, frame.width > 0 else { return [] }
-        func fitted() -> CGSize {
-            let s = min(frame.width / max(1, image.width), frame.height / max(1, image.height))
-            return CGSize(width: floor(image.width * s), height: floor(image.height * s))
-        }
-        func filled() -> CGRect {
-            let s = max(frame.width / max(1, image.width), frame.height / max(1, image.height))
-            let size = CGSize(width: ceil(image.width * s), height: ceil(image.height * s))
-            return CGRect(x: round((frame.width - size.width) / 2), y: round((frame.height - size.height) / 2), width: size.width, height: size.height)
-        }
-        let tile = fitted()
-        guard tiled, tile.width > 0, tile.width < frame.width else { return [filled()] }
-        var rects: [CGRect] = []
-        var x: CGFloat = 0
-        while x < frame.width, rects.count < 256 {
-            rects.append(CGRect(x: x, y: (frame.height - tile.height) / 2, width: tile.width, height: tile.height))
-            x += tile.width
-        }
-        return rects
-    }
-
     static func applyPattern(_ layer: LoomWallpaperLayer, image: CGImage?, size: CGSize, tiled: Bool, blend: Bool, opacity: Float, fromBottom: Bool, curve: LoomCurve? = nil) {
         var parts = layer.tiles
         guard let image = image else {
             parts.forEach { $0.removeFromSuperlayer() }
             return
         }
-        let height = layer.bounds.height
-        let rects = tileRects(bounds: layer.bounds.size, image: size, tiled: tiled).map { r in
-            fromBottom ? CGRect(x: r.minX, y: height - r.maxY, width: r.width, height: r.height) : r
-        }
+        let rects = tileRects(bounds: layer.bounds.size, image: size, tiled: tiled, fromBottom: fromBottom)
         while parts.count > rects.count { parts.removeLast().removeFromSuperlayer() }
         while parts.count < rects.count {
             let p = LoomWallpaperPart()
@@ -341,21 +303,11 @@ public enum TableBackgroundMode: Equatable {
 
 public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled: Bool, rect: NSRect, in ctx: CGContext) {
     func focus(_ size: NSSize) -> NSRect {
-        NSRect(x: floor((rect.width - size.width) / 2), y: floor((rect.height - size.height) / 2), width: size.width, height: size.height)
-    }
-    func aspectFilled(_ source: NSSize, _ bounds: NSSize) -> NSSize {
-        guard source.width > 0, source.height > 0 else { return bounds }
-        let scale = max(bounds.width / source.width, bounds.height / source.height)
-        return NSSize(width: floor(source.width * scale), height: floor(source.height * scale))
-    }
-    func fitted(_ source: NSSize, _ bounds: NSSize) -> NSSize {
-        guard source.width > 0, source.height > 0 else { return .zero }
-        let scale = min(bounds.width / source.width, bounds.height / source.height)
-        return NSSize(width: floor(source.width * scale), height: floor(source.height * scale))
+        LoomWallpaperBackground.centered(size, in: rect.size)
     }
     switch backgroundMode {
     case let .background(image, intensity, colors, rotation):
-        let imageSize = aspectFilled(image.size, rect.size)
+        let imageSize = LoomWallpaperBackground.aspectFilled(image.size, in: rect.size)
         ctx.saveGState()
         if let colors = colors, !colors.isEmpty {
             if isDark {
@@ -366,7 +318,7 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
                 ctx.clip(to: focus(imageSize), mask: image.cgImage!)
             }
             if colors.count > 2 {
-                let preview = LoomWallpaperGradient.preview(size: fitted(NSMakeSize(200, 100), NSMakeSize(32, 32)), colors: colors)
+                let preview = LoomWallpaperGradient.preview(size: LoomWallpaperBackground.fitted(NSMakeSize(200, 100), in: NSMakeSize(32, 32)), colors: colors)
                 ctx.saveGState()
                 ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
                 ctx.scaleBy(x: 1, y: -1.0)
@@ -409,7 +361,7 @@ public func drawBg(_ backgroundMode: TableBackgroundMode, isDark: Bool, bubbled:
     case let .gradient(colors, rotation):
         if bubbled {
             if colors.count > 2 {
-                let preview = LoomWallpaperGradient.preview(size: fitted(rect.size, NSMakeSize(32, 32)), colors: colors)
+                let preview = LoomWallpaperGradient.preview(size: LoomWallpaperBackground.fitted(rect.size, in: NSMakeSize(32, 32)), colors: colors)
                 ctx.saveGState()
                 ctx.translateBy(x: rect.width / 2.0, y: rect.height / 2.0)
                 ctx.scaleBy(x: 1, y: -1.0)
