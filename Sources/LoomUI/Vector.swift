@@ -6,10 +6,8 @@ final class VectorPrepared {
     let clipPaths: [CGPath?]
     let clipEvenOdd: [Bool]
     let gradients: [CGGradient?]
-    let layerable: Bool
-    let cost: Int
+    let plan: VectorLayerPlan
     let bytes: Int
-    let gradientPaint: Bool
 
     init(_ c: VectorContent) {
         var paths: [CGPath?] = []
@@ -21,10 +19,9 @@ final class VectorPrepared {
         }
         var clipPaths: [CGPath?] = []
         var clipEvenOdd: [Bool] = []
-        var layerable = true
+        var plan = VectorLayerPlan(c)
         for k in c.clips {
             let shapes = c.clipNodes[Int(k.start)..<Int(k.end)]
-            if !k.userSpace { layerable = false }
             if shapes.count == 1, let n = shapes.first {
                 var t = c.transform(n.transform)
                 clipPaths.append(LoomVectorRender.path(c, n).copy(using: &t))
@@ -42,7 +39,7 @@ final class VectorPrepared {
                     let m = (union?.mutableCopy()) ?? CGMutablePath()
                     m.addPath(p)
                     union = m
-                    layerable = false
+                    plan.layerable = false
                 }
             }
             clipPaths.append(union ?? CGMutablePath())
@@ -51,33 +48,13 @@ final class VectorPrepared {
         var gradients: [CGGradient?] = []
         for g in c.gradients {
             gradients.append(LoomVectorRender.gradient(g.offsets, g.colors))
-            if g.spread != 0 { layerable = false }
-            if g.radial, g.coords[0] != g.coords[3] || g.coords[1] != g.coords[4] || g.coords[5] != 0 { layerable = false }
-        }
-        var cost = 0
-        var gradientPaint = false
-        for n in c.nodes {
-            if n.group {
-                cost += (n.opacity < 1 || n.clip >= 0 ? 1 : 0) + (n.clip >= 0 ? 1 : 0)
-                continue
-            }
-            for p in [n.fill, n.stroke] {
-                switch p {
-                case .none: break
-                case .gradient: cost += 3; gradientPaint = true
-                default: cost += 1
-                }
-            }
-            if n.clip >= 0 { cost += 2 }
         }
         self.paths = paths
         self.clipPaths = clipPaths
         self.clipEvenOdd = clipEvenOdd
         self.gradients = gradients
-        self.layerable = layerable
-        self.cost = cost
+        self.plan = plan
         self.bytes = bytes
-        self.gradientPaint = gradientPaint
     }
 }
 
@@ -92,7 +69,6 @@ struct VectorRasterKey: Hashable {
 enum LoomVectorRender {
     static let cache = LoomImageCache<VectorRasterKey>(byteLimit: 32 << 20, countLimit: 512)
     static let srgb = LoomRasterSpace.sRGB
-    static let layerBudget = 24
 
     static func prepared(_ v: LoomVector) -> VectorPrepared {
         if let p = v.renderCache as? VectorPrepared { return p }
@@ -156,20 +132,6 @@ enum LoomVectorRender {
         return CGGradient(colorSpace: srgb, colorComponents: comps, locations: offsets.map { CGFloat($0) }, count: colors.count)
     }
 
-    static func fit(_ c: VectorContent, _ size: CGSize) -> CGAffineTransform {
-        let vb = CGRect(x: CGFloat(c.viewBox[0]), y: CGFloat(c.viewBox[1]), width: CGFloat(c.viewBox[2]), height: CGFloat(c.viewBox[3]))
-        var sx = size.width / vb.width, sy = size.height / vb.height
-        var tx: CGFloat = 0, ty: CGFloat = 0
-        if c.align != 0 {
-            let k = c.slice ? max(sx, sy) : min(sx, sy)
-            sx = k
-            sy = k
-            tx = (size.width - vb.width * k) * CGFloat((Int(c.align) - 1) % 3) / 2
-            ty = (size.height - vb.height * k) * CGFloat((Int(c.align) - 1) / 3) / 2
-        }
-        return CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: tx - vb.minX * sx, ty: ty - vb.minY * sy)
-    }
-
     static func raster(_ v: LoomVector, size: CGSize, scale: CGFloat, current: CGColor, tint: CGColor?) -> CGImage? {
         let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
         guard pw > 0, ph > 0, pw <= 8192, ph <= 8192 else { return nil }
@@ -197,7 +159,7 @@ enum LoomVectorRender {
         if tint != nil { ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
         ctx.saveGState()
         ctx.translateBy(x: rect.minX, y: rect.minY)
-        ctx.concatenate(fit(c, rect.size))
+        ctx.concatenate(c.placement(in: rect.size))
         var drawer = Drawer(c: c, p: p, ctx: ctx, current: current)
         drawer.range(0, c.nodes.count)
         ctx.restoreGState()
@@ -618,7 +580,7 @@ extension Renderer {
         let tint = theme.colorOrNil(s.tint)
         let animated = s.stroke != .null || s.dash != .null || !s.lineCap.isEmpty || !s.lineJoin.isEmpty
         let forced: Bool? = s.rasterize == .null ? nil : s.rasterize.isTruthy
-        var layers = prepared.layerable && (forced == false || (forced == nil && (animated || (prepared.cost <= LoomVectorRender.layerBudget && !prepared.gradientPaint))))
+        var layers = prepared.plan.usesLayers(animated: animated, rasterize: forced)
         let key = VectorRasterKey(digest: v.digest, width: Int((l.bounds.width * scale).rounded(.up)), height: Int((l.bounds.height * scale).rounded(.up)), current: LoomVectorRender.rgba(current), tint: tint.map(LoomVectorRender.rgba) ?? 1)
         let style = animated ? "\(s.lineCap)|\(s.lineJoin)|\(s.dash)" : ""
         if layers {
@@ -626,7 +588,7 @@ extension Renderer {
                 host.clear()
                 host.contents = nil
                 var b = VectorLayerBuilder(c: v.content, p: prepared, bounds: host.bounds, current: current, tint: tint, lineCap: s.lineCap, lineJoin: s.lineJoin, dash: s.dash)
-                if b.build(into: host, fit: LoomVectorRender.fit(v.content, host.bounds.size)) {
+                if b.build(into: host, fit: v.content.placement(in: host.bounds.size)) {
                     host.builtLayers = true
                     host.masksToBounds = !host.bounds.insetBy(dx: -0.01, dy: -0.01).contains(b.ink)
                     host.strokeLayers = b.strokes

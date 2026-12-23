@@ -48,16 +48,12 @@ extension VectorContent {
     }
 
     func fit(_ size: CGSize) -> Affine {
-        let v = viewBox.map { Double($0) }
-        guard v.count == 4, v[2] > 0, v[3] > 0 else {
+        guard viewBox.count == 4, viewBox[2] > 0, viewBox[3] > 0 else {
             guard width > 0, height > 0 else { return Affine() }
             return .scale(Double(size.width) / Double(width), Double(size.height) / Double(height))
         }
-        let sx = Double(size.width) / v[2], sy = Double(size.height) / v[3]
-        guard align > 0 else { return Affine.translation(-v[0], -v[1]).then(.scale(sx, sy)) }
-        let k = slice ? max(sx, sy) : min(sx, sy)
-        let column = Double((align - 1) % 3) / 2, row = Double((align - 1) / 3) / 2
-        return Affine.translation(-v[0], -v[1]).then(.scale(k, k)).then(.translation((Double(size.width) - v[2] * k) * column, (Double(size.height) - v[3] * k) * row))
+        let t = placement(in: size)
+        return Affine(a: Double(t.a), b: Double(t.b), c: Double(t.c), d: Double(t.d), tx: Double(t.tx), ty: Double(t.ty))
     }
 }
 
