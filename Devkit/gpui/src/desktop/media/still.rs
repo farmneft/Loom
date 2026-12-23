@@ -1,4 +1,4 @@
-use super::{Job, Media, Pixmap, PixmapData, STORE, submit};
+use super::{Job, LottieImage, Media, Pixmap, PixmapData, STORE, submit};
 use safer_ffi::prelude::*;
 
 fn copy_premultiplied(pixels: &Pixmap, out: &mut [u8]) -> bool {
@@ -36,20 +36,39 @@ pub fn loom_image_read(id: u32, mut bgra: c_slice::Mut<'_, u8>) -> bool {
     })
 }
 
-#[ffi_export]
-pub fn loom_image_from(bgra: c_slice::Ref<'_, u8>, width: u32) -> u32 {
+fn image_from_bgra(bgra: &[u8], width: u32) -> Option<Media> {
     let row = width as usize * 4;
     if row == 0 || bgra.is_empty() || !bgra.len().is_multiple_of(row) {
-        return 0;
+        return None;
     }
     let mut bytes = bgra.to_vec();
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let height = (bytes.len() / row) as u32;
+    Some(Media { size: (width, height), pixels: Some(Pixmap::from_rgba(width, height, bytes)), ..Media::default() })
+}
+
+#[ffi_export]
+pub fn loom_image_from(bgra: c_slice::Ref<'_, u8>, width: u32) -> u32 {
+    let Some(media) = image_from_bgra(&bgra, width) else { return 0 };
     STORE.with_borrow_mut(|s| {
-        s.items.push(Media { size: (width, height), pixels: Some(Pixmap::from_rgba(width, height, bytes)), ..Media::default() });
+        s.items.push(media);
         s.items.len() as u32
+    })
+}
+
+#[ffi_export]
+pub fn loom_image_lottie_sample(image: LottieImage, bgra: c_slice::Ref<'_, u8>, width: u32) -> u32 {
+    if image.ticket == 0 { return 0; }
+    STORE.with_borrow_mut(|s| {
+        let index = image.id.wrapping_sub(1);
+        if !s.items.get(index as usize).is_some_and(|media| media.ticket == image.ticket) { return 0; }
+        let Some(mut media) = image_from_bgra(&bgra, width) else { return 0 };
+        media.ticket = image.ticket;
+        let sample = s.place(media);
+        s.samples.entry(index).or_default().push(sample);
+        sample + 1
     })
 }
 

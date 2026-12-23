@@ -1227,7 +1227,7 @@ final class Painter {
         let source = mediaPlayers.source(name)
         let registered = source.flatMap(images.registeredPicture)
         let id = source?.kind == "lottie" && source?.isData == true
-            ? registered?.id
+            ? registered?.image.id
             : images.picture(name) ?? source.flatMap { images.picture($0.identity) }
         guard let id else {
             if name.hasPrefix("chat-reaction-emoji:") {
@@ -1241,7 +1241,7 @@ final class Painter {
         }
         let size = CGSize(width: Double(loom_image_width(id)), height: Double(loom_image_height(id))), played = mediaPlayers.show(e, name, id, revision: registered?.revision, at: time)
         let picture = Self.placed(size, in: rect, mode: mode)
-        if !c.image(sampled(id, LoomImageSampling(e.style.sampling), c, picture), rect, picture: picture, radii, time: played?.time ?? time, tint: tint) {
+        if !c.image(sampled(id, LoomImageSampling(e.style.sampling), c, picture, registered: registered?.image), rect, picture: picture, radii, time: played?.time ?? time, tint: tint) {
             placeholder(name, c, rect, radii)
         }
         if played?.moves ?? (loom_image_duration(id) > 0 && loom_image_frame_count(id) > 1) { again(1.0 / 60) }
