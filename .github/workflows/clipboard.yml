@@ -1,0 +1,68 @@
+name: Windows clipboard
+
+on:
+  push:
+    branches: [ci-win-clipboard]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-win-clipboard
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: farmneft/telegram-macos
+          ref: 141c0fabf816a229df7d327e76fd362c14364f58
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: PlatformServices
+        run: |
+          set -o pipefail
+          swift test --package-path packages/PlatformServices > log.txt 2>&1 || code=$?
+          grep -E "error: |' failed|clipboard:|Executed" log.txt
+          exit ${code:-0}
+      - name: PlatformServices clipboard names and handles
+        if: always()
+        run: swift test --skip-build --package-path packages/PlatformServices --filter 'WindowsGeneralPasteboardTests|WindowsClipboardInteropTests'
+      - name: PlatformWindowsTests in release, as upstream runs them
+        if: always()
+        run: swift test --package-path packages/PlatformServices -c release -Xswiftc -enable-testing --parallel --num-workers 1 --filter PlatformWindowsTests 2>&1 | tail -40
+      - name: ImageDecodePortable
+        if: always()
+        run: swift test --package-path packages/ImageDecodePortable 2>&1 | tail -40
+      - name: PlatformIsolation
+        if: always()
+        run: swift test --package-path packages/PlatformIsolation 2>&1 | tail -40
+
+  base:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 68b6b269bfe0b348098176516fe4c31a9b2d7a86
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: PlatformServices on plain loom
+        shell: bash
+        run: |
+          swift test --package-path packages/PlatformServices > log.txt 2>&1 || code=$?
+          grep -E "error: |' failed|Executed" log.txt
+          exit ${code:-0}
