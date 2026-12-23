@@ -900,7 +900,7 @@ final class GPUIMirrorTests: XCTestCase {
         var pixels = [UInt8](repeating: 255, count: 64 * 8)
         pixels[64] = 17
         let image = try XCTUnwrap(LoomBitmap.image(pixels, width: 12, height: 8, bytesPerRow: 64, space: LoomRasterSpace.sRGB))
-        XCTAssertTrue(GPUIDisplayImages.ownsSnapshot(image))
+        XCTAssertNotNil(GPUIDisplayImages.snapshot(image))
         let expected = Data(pixels)
         pixels[64] = 0
         box(0, 0, 40, 40).contents = image
