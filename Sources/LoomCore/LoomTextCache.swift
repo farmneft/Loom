@@ -105,6 +105,7 @@ struct LoomSearch {
         private var bytes = 0
         private var lastItems: [Value] = []
         private var generation: UInt64 = 0
+        private var singleFieldCost: Int?
         private var lastUniqueQuery = ""
         private var rawByteMisses: [UInt64] = []
 
@@ -201,6 +202,9 @@ struct LoomSearch {
             let unique = prepareQuery(query, count: count, sameSource: sameSource)
             let queryCost = query.utf8.count >> 5
             let callCost = Self.fieldCallSteps + LoomSearch.predicate.count + 2 * queryCost
+            if fields.count == 1 {
+                return runSingleField(items, query, &steps, lowercased: true, sameSource: sameSource, unique: unique, rowSteps: rowSteps + callCost)
+            }
             var hits: [Value] = []
             for (row, item) in items.enumerated() {
                 steps += rowSteps
@@ -254,6 +258,31 @@ struct LoomSearch {
             let queryCost = query.utf8.count >> 5
             let bodySteps = lowercased ? 9 : 8
             let rowBaseSteps = 1 + bodySteps + 2 * queryCost
+            return runSingleField(items, query, &steps, lowercased: lowercased, sameSource: sameSource, unique: unique, rowSteps: rowBaseSteps)
+        }
+
+        private func runSingleField(_ items: [Value], _ query: String, _ steps: inout Int, lowercased: Bool, sameSource: Bool, unique: Bool, rowSteps: Int) -> Value? {
+            if sameSource, unique, let cost = singleFieldCost {
+                steps += rowSteps * items.count + cost
+                guard steps <= LoomRuntimeLimits.appExpressionSteps else { return nil }
+                var hits: [Value] = []
+                for word in rawByteMisses.indices {
+                    var candidates = ~rawByteMisses[word]
+                    while candidates != 0 {
+                        let row = word * 64 + candidates.trailingZeroBitCount
+                        guard row < items.count else { break }
+                        guard let cell = cells[row] else { return nil }
+                        if containsAndRecordRawMiss(cell.lower, query, unique: true, at: row) {
+                            hits.append(items[row])
+                        }
+                        candidates &= candidates - 1
+                    }
+                }
+                return .list(hits)
+            }
+            singleFieldCost = nil
+            let initialSteps = steps
+            var complete = true
             let field = fields[0]
             var hits: [Value] = []
             for (row, item) in items.enumerated() {
@@ -269,15 +298,17 @@ struct LoomSearch {
                         lastItems = []
                         return nil
                     }
+                    if cells[row] == nil { complete = false }
                     text = resolved.text
                     cost = resolved.cost
                 }
-                steps += rowBaseSteps + cost
+                steps += rowSteps + cost
                 guard steps <= LoomRuntimeLimits.appExpressionSteps else { return nil }
                 if containsAndRecordRawMiss(text, query, unique: unique, at: row) {
                     hits.append(item)
                 }
             }
+            if complete { singleFieldCost = steps - initialSteps - rowSteps * items.count }
             return .list(hits)
         }
     }
