@@ -1,0 +1,32 @@
+name: Registered Lottie on Windows
+
+on:
+  push:
+    branches:
+      - ci-n9-lottie-current-windows
+
+permissions:
+  contents: read
+
+jobs:
+  media:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build the native GPUI host
+        shell: bash
+        working-directory: Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: Test registered Lottie and existing media playback
+        shell: bash
+        run: |
+          export LOOM_HOST_LIBRARY="$(cygpath -m "$PWD/Devkit/gpui/target/release")"
+          export PATH="$PWD/Devkit/gpui/target/release:$PATH"
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test --package-path Devkit/desktop --filter MediaPlayerTests
