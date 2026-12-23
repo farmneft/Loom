@@ -457,6 +457,27 @@ final class SVGTests: XCTestCase {
         }
     }
 
+    func testUnreadableColorsKeepTheColorBefore() throws {
+        let (c, warnings) = try vector("""
+        <svg viewBox="0 0 9 9">
+          <linearGradient id="g">
+            <stop stop-color="#FF8A00" style="stop-color:#FF8A00;stop-color:color(display-p3 1.0000 0.5412 0.0000);stop-opacity:1"/>
+            <stop offset="1" stop-color="blue"/>
+          </linearGradient>
+          <path d="M0 0h9v9z" fill="#313233" style="fill:#313233;fill:color(display-p3 0.1922 0.1961 0.2000);fill-opacity:1"/>
+          <path d="M0 0h9v9z" fill="none" stroke="red" style="stroke:color(display-p3 1 0 0)"/>
+          <path d="M0 0h9v9z" fill="url(#g)"/>
+        </svg>
+        """)
+        XCTAssertEqual(c.nodes.map(\.fill), [.color(0x3132_33ff), .none, .gradient(0)])
+        XCTAssertEqual(c.nodes.map(\.stroke), [.none, .color(0xff00_00ff), .none])
+        XCTAssertEqual(c.gradients.first?.colors, [0xff8a_00ff, 0x0000_ffff])
+        XCTAssertEqual(warnings, [])
+        let (inherited, unknown) = try vector("<svg viewBox='0 0 9 9'><g fill='red'><path d='M0 0h9v9z' fill='undefined'/></g></svg>")
+        XCTAssertEqual(inherited.nodes.map(\.fill), [.color(0xff00_00ff)])
+        XCTAssertEqual(unknown, ["unknown paint undefined"])
+    }
+
     func testMarkerNoneDoesNotWarn() throws {
         for style in ["marker:none", "marker-start:none;marker-mid:none;marker-end:none"] {
             let (_, warnings) = try vector("<svg viewBox='0 0 9 9'><path d='M0 0h9v9z' style='fill:#000000;\(style)'/></svg>")
