@@ -46,6 +46,7 @@ final class Look {
     private var corners: (size: CGSize, radii: Radii)?
     private var text: Text?
     var changes: ShownContent?
+    var path: PathMorph?
     let hasParticleOverlay: Bool
 
     init(_ e: Element, _ palette: Palette, _ generation: Int) {

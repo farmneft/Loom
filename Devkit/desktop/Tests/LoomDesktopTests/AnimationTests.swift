@@ -235,6 +235,24 @@ final class AnimationTests: XCTestCase {
         XCTAssertEqual(try shot(animation, click + ["--wait", "62"]), new)
     }
 
+    func testAPathWithTheSameCommandsMorphs() throws {
+        func shape(_ data: String, _ modifiers: String = "") throws -> Screen {
+            let source = "state on = false\nstate other = false\nZStack { Path(\(data)).contentMode(\"original\").fill(\"#ff0000\").border(\"#0000ff\", 2).frame(width: 80, height: 80)\(modifiers) }"
+            return try Screen(document: LoomCompiler.compile(source), title: "", size: CGSize(width: 100, height: 100), state: [:])
+        }
+        let low = "\"M0 80 L80 80 L0 40 Z\"", high = "\"M0 0 L80 40 L40 80 Z\"", square = "\"M0 0 L80 0 L80 80 L0 80 Z\""
+        let screen = try shape("other ? \(square) : on ? \(high) : \(low)", ".animation(duration: 1, curve: \"linear\")")
+        XCTAssertEqual(try screen.picture(at: 0), try shape(low).picture())
+        screen.show(["on": .bool(true)])
+        XCTAssertEqual(try screen.picture(at: 1), try shape(low).picture())
+        XCTAssertEqual(try screen.picture(at: 1.5), try shape("\"M0 40 L80 60 L20 60 Z\"").picture())
+        XCTAssertNotNil(screen.painter.wake)
+        XCTAssertEqual(try screen.picture(at: 2), try shape(high).picture())
+        XCTAssertNil(screen.painter.wake)
+        screen.show(["other": .bool(true)])
+        XCTAssertEqual(try screen.picture(at: 3), try shape(square).picture())
+    }
+
     func testAPictureShowsTheStrokeOnItsWay() throws {
         func ring(_ end: String, _ modifiers: String = "") throws -> Screen {
             let source = "state on = false\nZStack { Path(\"M0 0 L80 0 L80 80\").stroke(start: 0, end: \(end)).border(\"#ff0000\", 4).frame(width: 80, height: 80)\(modifiers) }"

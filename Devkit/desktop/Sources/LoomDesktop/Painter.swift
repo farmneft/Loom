@@ -102,6 +102,7 @@ final class Painter {
         let made = Look(e, palette, type.generation)
         if kept == nil || kept is Look { e.renderObject = made }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
+        made.path = (kept as? Look)?.path
         return made
     }
 
@@ -564,18 +565,31 @@ final class Painter {
         return (vector.content, node, inner)
     }
 
+    private func morph(_ e: Element, _ bounds: CGRect) -> PathShape? {
+        guard animations.covers(e) else { return nil }
+        let look = look(e), morph = look.path ?? PathMorph()
+        look.path = morph
+        let shape = morph.shown(e.style.pathData, bounds.size, curve: animations.curve(e), at: time) {
+            outline(e, Canvas(), bounds).map { PathShape($0.0, $0.1, $0.2.t) }
+        }
+        if shape != nil { again(1.0 / 60) }
+        return shape
+    }
+
     private func path(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ shown: Shown?) {
         let s = e.style
         guard let (vector, node, inner) = outline(e, c, bounds) else { return }
+        let trim = shown?.trim ?? Trim(s.stroke), whole = Trim(.null), moving = morph(e, bounds), morph = trim == whole ? moving : nil
+        func trace(_ trim: Trim) { if let morph { morph.trace(on: c) } else { inner.trace(vector, node, trim: trim) } }
         if let ink = shown?.fill.ink ?? palette.ink(s.background ?? s.foreground) {
             loom_path_begin()
-            inner.trace(vector, node)
+            trace(whole)
             loom_path_fill(ink.faded(c.alpha).packed, s.fillRule == "evenOdd")
         }
         let border = shown?.border ?? Double(s.borderWidth)
         guard border > 0 else { return }
         loom_path_begin()
-        inner.trace(vector, node, trim: shown?.trim ?? Trim(s.stroke))
+        trace(trim)
         let dash = s.dash.asList ?? s.dash.fields?["pattern"]?.asList ?? []
         for length in dash.compactMap(\.asDouble) { loom_path_dash(Float(length * c.t.magnitude)) }
         let caps = ["butt": 0, "round": 1, "square": 2], joins = ["miter": 0, "round": 1, "bevel": 2]

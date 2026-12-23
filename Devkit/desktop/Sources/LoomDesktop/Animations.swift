@@ -197,6 +197,11 @@ final class Animations {
         return lastOffsets[id].map { $0 != e.scrollOffset } ?? false
     }
 
+    func curve(_ e: Element) -> LoomCurve? {
+        let s = e.style
+        return still || s.animation <= 0 ? nil : s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: s.animation, delay: 0)
+    }
+
     func shown(_ e: Element, _ look: Shown) -> (look: Shown, running: Bool) {
         let id = ObjectIdentifier(e), s = e.style
         guard let motion = motions[id], motion.element === e, motion.link === e.link, motion.host == e.layoutParent.map(ObjectIdentifier.init) else {
@@ -206,7 +211,7 @@ final class Animations {
             return (look, false)
         }
         motion.paint = paint
-        let curve = still || s.animation <= 0 ? nil : s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: s.animation, delay: 0)
+        let curve = curve(e)
         let recolor = still ? nil : s.colorCurve ?? curve
         let center = CGPoint(x: look.frame.midX, y: look.frame.midY)
         let slides = reordered != nil && e.layoutParent === reordered
