@@ -97,8 +97,39 @@ final class TextLayout {
             size = CGSize(width: ceil(layout.width), height: layout.height)
             boxes = layout.boxes
         }
-        let string = text.string, utf8 = Array(string.utf8), isHardEnd = utf8.last == 0x0A
-        let utf16Count = string.utf16.count
+        let string = text.string, isHardEnd = string.utf8.last == 0x0A
+        ellipsisAt = flowed.last.flatMap { last in
+            guard last.cut != nil else { return nil }
+            return min(text.length - 1, breaker.clusterEnd(at: last.characterRange.location, width: lastRoom))
+        }
+        var (bounds, cuts) = Self.byteRanges(flowed, in: text, hardEnd: isHardEnd)
+        if key.editing, isHardEnd, !truncated, bounds.count < limit {
+            let last = string.utf8.count
+            bounds.append(last..<last)
+            cuts.append(nil)
+            origins.append(CGPoint(x: 0, y: grid.baseline(origins.count)))
+            size.height += grid.advance
+        }
+        self.bounds = bounds
+        self.cuts = cuts
+        rightToLeft = key.editing ? LoomTextDirection.lines(string, starts: bounds.map(\.lowerBound)) : key.natural ? flowed.map(\.flowsRightToLeft) : []
+        fillsWidth = key.editing
+        runsRightToLeft = flowed.contains(where: \.flowsRightToLeft)
+        self.size = size
+        lineMetrics = flowed.map(\.metrics)
+        baselines = origins.map { Double($0.y) }
+        insets = origins.map { Double($0.x) }
+        let middle = key.quotes.isEmpty ? grid.baseline(0) - grid.advance / 2 : CGFloat(ascent - descent) / 2
+        middles = origins.map { Double($0.y - middle) }
+    }
+
+    private static func byteRanges(_ flowed: [LoomClusterBreaker.Measurer.Line], in text: LoomClusterText, hardEnd: Bool) -> ([Range<Int>], [Range<Int>?]) {
+        if flowed.count == 1, flowed[0].cut == nil, flowed[0].characterRange == NSRange(location: 0, length: text.length) {
+            let end = text.string.utf8.count - (hardEnd ? 1 : 0)
+            return ([0..<end], [nil])
+        }
+        let utf8 = Array(text.string.utf8)
+        let utf16Count = text.length
         let isASCII = utf8.count == utf16Count
         var utf16ToUtf8: [Int] = []
         if !isASCII {
@@ -125,30 +156,9 @@ final class TextLayout {
             let end = byte(NSMaxRange(line.characterRange))
             return end > 0 && line.characterRange.length > 0 && utf8[end - 1] == 0x0A ? end - 1 : end
         }
-        ellipsisAt = flowed.last.flatMap { last in
-            guard last.cut != nil else { return nil }
-            return min(text.length - 1, breaker.clusterEnd(at: last.characterRange.location, width: lastRoom))
-        }
-        var bounds = flowed.map { byte($0.characterRange.location)..<end($0) }
-        var cuts = flowed.map { $0.cut.map { byte($0.lowerBound)..<byte($0.upperBound) } }
-        if key.editing, isHardEnd, !truncated, bounds.count < limit {
-            let last = string.utf8.count
-            bounds.append(last..<last)
-            cuts.append(nil)
-            origins.append(CGPoint(x: 0, y: grid.baseline(origins.count)))
-            size.height += grid.advance
-        }
-        self.bounds = bounds
-        self.cuts = cuts
-        rightToLeft = key.editing ? LoomTextDirection.lines(string, starts: bounds.map(\.lowerBound)) : key.natural ? flowed.map(\.flowsRightToLeft) : []
-        fillsWidth = key.editing
-        runsRightToLeft = flowed.contains(where: \.flowsRightToLeft)
-        self.size = size
-        lineMetrics = flowed.map(\.metrics)
-        baselines = origins.map { Double($0.y) }
-        insets = origins.map { Double($0.x) }
-        let middle = key.quotes.isEmpty ? grid.baseline(0) - grid.advance / 2 : CGFloat(ascent - descent) / 2
-        middles = origins.map { Double($0.y - middle) }
+        let bounds = flowed.map { byte($0.characterRange.location)..<end($0) }
+        let cuts = flowed.map { $0.cut.map { byte($0.lowerBound)..<byte($0.upperBound) } }
+        return (bounds, cuts)
     }
 }
 
