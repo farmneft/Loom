@@ -1,0 +1,51 @@
+name: Windows chat stream UI-thread profile
+on:
+  push:
+    branches: [ci-1383-chat-stream-ui-cpu]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Package LoomDesktop with capture support
+        shell: bash
+        working-directory: Devkit/desktop
+        run: ./package.sh
+      - name: Run stream and control scenes
+        shell: pwsh
+        working-directory: Devkit/desktop/dist/LoomDesktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($scene in @('chat-stream-burst', 'chat-fling-live')) {
+            $report = Join-Path $PWD "$scene.json"
+            $run = Start-Process ./LoomDesktop.exe -ArgumentList @('--bench', $scene, '--frames', '240', '--json', $report) -PassThru
+            if (!$run.WaitForExit(150000)) {
+              $run.Kill()
+              throw "$scene timed out"
+            }
+            if ($run.ExitCode -ne 0) { throw "$scene exited with $($run.ExitCode)" }
+            $result = Get-Content $report -Raw | ConvertFrom-Json
+            if ($result.scenario -ne $scene -or $result.frames -ne 240 -or $result.painted -lt 240 -or $result.frameMs.Count -ne 240) {
+              throw "$scene did not produce the expected painted frames"
+            }
+            if ($result.uiThreadMs -le 0 -or $result.processMs -lt $result.uiThreadMs) {
+              throw "$scene did not record valid UI-thread CPU usage"
+            }
+            Get-Content $report
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-chat-profile
+          if-no-files-found: ignore
+          path: Devkit/desktop/dist/LoomDesktop/chat-*.json
