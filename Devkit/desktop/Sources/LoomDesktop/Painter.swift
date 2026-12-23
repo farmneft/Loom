@@ -26,6 +26,7 @@ final class Painter {
     var wallpapers: [ObjectIdentifier: WallpaperMotion] = [:]
     var hovered: Element?
     var focusRing: (() -> KeyboardFocus.Ring?)?
+    var overlays: ((Canvas) -> Double?)?
     var pressed: Element?
     var scrub: (element: Element, fraction: Double)?
     var presses = PressScales()
@@ -123,6 +124,7 @@ final class Painter {
         if let ring = focusRing?() {
             canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
         }
+        if let next = overlays?(canvas) { again(next) }
         editMenus(on: canvas)
         if let hostMenu { paint(hostMenu, over: root, on: canvas) }
         glass.end()
@@ -977,7 +979,7 @@ final class Painter {
         return nil
     }
 
-    private static func placed(_ size: CGSize, in rect: CGRect, mode: String) -> CGRect {
+    static func placed(_ size: CGSize, in rect: CGRect, mode: String) -> CGRect {
         guard size.width > 0, size.height > 0, mode != "stretch" else { return rect }
         let fit = min(rect.width / size.width, rect.height / size.height), fill = max(rect.width / size.width, rect.height / size.height)
         let k = mode == "fill" ? fill : mode == "center" || mode == "original" ? 1 : fit
