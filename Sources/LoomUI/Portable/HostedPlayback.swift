@@ -75,6 +75,10 @@ struct LoomHostedRange {
 }
 
 enum LoomHostedPlayback {
+    static func overlaps(_ rect: CGRect, _ area: CGRect) -> Bool {
+        !rect.intersection(area).isEmpty
+    }
+
     static func area(_ visible: CGRect, playing: Bool) -> CGRect {
         playing ? visible.insetBy(dx: -visible.width * 0.5, dy: -max(200, visible.height * 0.5)) : visible
     }
@@ -95,7 +99,7 @@ enum LoomHostedPlayback {
             }
             ancestor = parent.layoutParent
         }
-        return !rect(target).intersection(visible).isEmpty
+        return overlaps(rect(target), visible)
     }
 
     static func attachedContent<Layer: AnyObject>(of layer: Layer, to root: Layer, parent: (Layer) -> Layer?, isHidden: (Layer) -> Bool, isContent: (Layer) -> Bool) -> Layer? {
