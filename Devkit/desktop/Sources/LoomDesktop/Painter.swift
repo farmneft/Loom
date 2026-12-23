@@ -733,6 +733,12 @@ final class Painter {
     func image(_ e: Element, _ face: ShownContent.Face, _ c: Canvas, _ rect: CGRect, _ radii: Radii) {
         let s = e.style, name = face.name, tint = face.tint
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
+        if case let .record(symbol) = s.symbol, images.art(name) == nil {
+            if art?(name, c, rect) == true { return }
+            guard let fallback = symbol["fallback"]?.asString, !fallback.isEmpty else { return }
+            let ink = tint ?? palette.ink(e.effectiveForeground, "text")
+            return draw(fallback, c, rect, radii, mode: s.contentMode, current: ink, tint: ink, blur: look(e).blur)
+        }
         draw(name, c, rect, radii, mode: s.checkmark.isEmpty ? s.contentMode : "center", current: palette.ink(e.effectiveForeground, "text"), tint: tint, blur: look(e).blur)
     }
 
