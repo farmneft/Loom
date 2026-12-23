@@ -178,6 +178,7 @@ public struct LoomScreenResolver {
 
     public func writeOverride(id: String, source: String, request: String = "", baseSource: String? = nil, state: LoomOverrideRecord.State = .current) throws {
         guard let dir = directory, LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
+        defer { Self.invalidateModuleListing(in: dir) }
         guard !isLocked(id) else { throw LoomOverrideError("\(id) is a locked screen and can't be changed") }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let data = Data(source.utf8)
@@ -288,6 +289,7 @@ public struct LoomScreenResolver {
 
     public func removeOverride(id: String) throws {
         guard let dir = directory, LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
+        defer { Self.invalidateModuleListing(in: dir) }
         for ext in ["loom", "loomb"] { remove(dir.appendingPathComponent("\(id).\(ext)")) }
         remove(recordURL(id: id))
     }
