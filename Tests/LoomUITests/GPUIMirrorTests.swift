@@ -873,6 +873,23 @@ final class GPUIMirrorTests: XCTestCase {
         }
     }
 
+    func testOwnedSnapshotPreservesPaddedRowsAfterSourceMutation() throws {
+        let enabled = LoomGPUIHost.enabled
+        LoomGPUIHost.enabled = true
+        defer { LoomGPUIHost.enabled = enabled }
+        var pixels = [UInt8](repeating: 255, count: 64 * 8)
+        pixels[64] = 17
+        let image = try XCTUnwrap(LoomBitmap.image(pixels, width: 12, height: 8, bytesPerRow: 64, space: LoomRasterSpace.sRGB))
+        XCTAssertTrue(GPUIDisplayImages.ownsSnapshot(image))
+        let expected = Data(pixels)
+        pixels[64] = 0
+        box(0, 0, 40, 40).contents = image
+        record()
+        let upload = try XCTUnwrap(sink.uploads.first)
+        XCTAssertEqual(upload.bytesPerRow, 64)
+        XCTAssertEqual(upload.pixels, expected)
+    }
+
     func testUploadKeepsThePixelsOfAPictureWhoseBufferChanges() throws {
         for info in [LoomBitmap.bgra, CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue] {
             let buffer = NSMutableData(data: Data(repeating: 255, count: 16 * 8 * 4))

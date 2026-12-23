@@ -480,11 +480,13 @@ final class GPUIMirrorResources {
 
     private static func stored(_ image: CGImage) -> NSData? {
         guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
-              image.bitmapInfo.rawValue == LoomBitmap.bgra || GPUIDisplayImages.isFilled(image),
               image.decode == nil, !image.isMask, image.colorSpace == sRGB,
-              max(image.width, image.height) <= maximumSide, image.width * image.height <= maximumPixels,
+              max(image.width, image.height) <= maximumSide, image.width * image.height <= maximumPixels else { return nil }
+        let owned = GPUIDisplayImages.ownsSnapshot(image)
+        guard image.bitmapInfo.rawValue == LoomBitmap.bgra || owned,
               let data = image.dataProvider?.data as NSData?, data.length == image.bytesPerRow * image.height else { return nil }
-        return data.mutableCopy() as? NSData
+        // External providers can wrap mutable memory even when exposed as CFData.
+        return owned ? data : data.mutableCopy() as? NSData
     }
 
     private static func convert(_ image: CGImage, resource: GPUIResource) -> GPUIImageUpload? {
