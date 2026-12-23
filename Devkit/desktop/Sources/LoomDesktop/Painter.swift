@@ -928,10 +928,10 @@ final class Painter {
         let s = e.style, name = face.name
         let tint = face.tint ?? (images.takesInk(name) && !s.originalColors ? palette.ink(e.effectiveForeground, "accent") : nil)
         guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
-        draw(name, c, rect, radii, mode: s.contentMode, current: palette.ink(e.effectiveForeground, "text"), tint: tint, blur: blur ?? look(e).blur, gray: s.linearGray && tint == nil)
+        draw(name, c, rect, radii, mode: s.contentMode, current: palette.ink(e.effectiveForeground, "text"), tint: tint, blur: blur ?? look(e).blur, gray: s.linearGray && tint == nil, sampling: LoomImageSampling(s.sampling))
     }
 
-    func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0, gray: Bool = false) {
+    func draw(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, current: Ink, tint: Ink?, blur: Double = 0, gray: Bool = false, sampling: LoomImageSampling = .linear) {
         if art?(name, c, rect) == true { return }
         switch gray ? images.gray(name) : images.art(name) {
         case let .vector(vector, icon)?:
@@ -962,7 +962,7 @@ final class Painter {
             let soft = blur > 0 && !mode.hasPrefix("slice") && !mode.hasPrefix("nine") && c.blurred(id, rect, picture: Self.placed(size, in: rect, mode: mode), radius: blur, time: time, tint: tint)
             if mode.hasPrefix("slice") || mode.hasPrefix("nine"), size.width > 0 {
                 slices(id, size, mode, c, rect, tint)
-            } else if !soft, !c.image(id, rect, picture: Self.placed(size, in: rect, mode: mode), radii, time: time, tint: tint) {
+            } else if !soft, !c.image(sampled(id, sampling, c, Self.placed(size, in: rect, mode: mode)), rect, picture: Self.placed(size, in: rect, mode: mode), radii, time: time, tint: tint) {
                 placeholder(name, c, rect, radii)
             }
             if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { again(1.0 / 60) }
@@ -1064,7 +1064,8 @@ final class Painter {
             return
         }
         let size = CGSize(width: Double(loom_image_width(id)), height: Double(loom_image_height(id))), played = mediaPlayers.show(e, name, id, at: time)
-        if !c.image(id, rect, picture: Self.placed(size, in: rect, mode: e.style.contentMode.isEmpty ? "fill" : e.style.contentMode), radii, time: played?.time ?? time, tint: palette.ink(e.style.tint)) {
+        let picture = Self.placed(size, in: rect, mode: e.style.contentMode.isEmpty ? "fill" : e.style.contentMode)
+        if !c.image(sampled(id, LoomImageSampling(e.style.sampling), c, picture), rect, picture: picture, radii, time: played?.time ?? time, tint: palette.ink(e.style.tint)) {
             placeholder(name, c, rect, radii)
         }
         if played?.moves ?? (loom_image_duration(id) > 0 && loom_image_frame_count(id) > 1) { again(1.0 / 60) }
