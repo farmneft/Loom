@@ -1,0 +1,40 @@
+name: Registered Lottie on Windows
+
+on:
+  push:
+    branches:
+      - ci-n9-lottie-8d2-windows
+
+permissions:
+  contents: read
+
+jobs:
+  media:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build the native GPUI host
+        shell: bash
+        working-directory: Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: Test registered Lottie and existing media playback
+        shell: pwsh
+        run: |
+          $swift = (Get-Command swift.exe -ErrorAction SilentlyContinue).Source
+          if (-not $swift) {
+            $toolchains = Join-Path $env:LOCALAPPDATA 'Programs/Swift/Toolchains'
+            $swift = (Get-ChildItem $toolchains -Filter swift.exe -File -Recurse |
+              Where-Object FullName -like '*6.2.3*' | Select-Object -First 1).FullName
+          }
+          if (-not $swift) { throw 'Swift 6.2.3 was not installed' }
+          $env:LOOM_HOST_LIBRARY = Join-Path $env:GITHUB_WORKSPACE 'Devkit/gpui/target/release'
+          $env:PATH = "$(Split-Path -Parent $swift);$env:LOOM_HOST_LIBRARY;$env:PATH"
+          & $swift --version
+          & $swift test --package-path Devkit/desktop --filter MediaPlayerTests
