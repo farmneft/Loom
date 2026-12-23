@@ -484,7 +484,7 @@ final class GPUIMirrorResources {
               max(image.width, image.height) <= maximumSide, image.width * image.height <= maximumPixels else { return nil }
         let owned = GPUIDisplayImages.ownsSnapshot(image)
         guard image.bitmapInfo.rawValue == LoomBitmap.bgra || owned,
-              let data = image.dataProvider?.data as NSData?, data.length == image.bytesPerRow * image.height else { return nil }
+              let data = GPUIDisplayImages.bytes(image) as NSData?, data.length == image.bytesPerRow * image.height else { return nil }
         // External providers can wrap mutable memory even when exposed as CFData.
         return owned ? data : data.mutableCopy() as? NSData
     }

@@ -826,6 +826,29 @@ final class GPUIMirrorTests: XCTestCase {
         XCTAssertTrue(stride(from: 3, to: stored.rows.count, by: 4).allSatisfy { stored.rows[$0] == 255 })
     }
 
+    func testLargeOpaqueSnapshotsPreserveUnsampledPixelsAndPaddedRows() throws {
+        let images = GPUIDisplayImages()
+        func picture(_ x: Int) throws -> CGImage {
+            let format = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            let context = try XCTUnwrap(CGContext(data: nil, width: 301, height: 256, bitsPerComponent: 8, bytesPerRow: 1216,
+                                                  space: LoomRasterSpace.sRGB, bitmapInfo: format))
+            context.setFillColor(CGColor(srgbRed: 1, green: 0.25, blue: 0.5, alpha: 1))
+            context.fill(CGRect(x: CGFloat(x), y: 17, width: 1, height: 1))
+            return images.matching(try XCTUnwrap(context.makeImage()))
+        }
+        let first = try picture(23)
+        XCTAssertTrue(try picture(23) === first)
+        XCTAssertFalse(try picture(24) === first)
+        let bytes = try XCTUnwrap(GPUIDisplayImages.bytes(first)) as Data
+        XCTAssertEqual(bytes.count, 1216 * 256)
+        XCTAssertEqual(bytes, try XCTUnwrap(first.dataProvider?.data) as Data)
+        box(0, 0, 301, 256).contents = first
+        record()
+        let upload = try XCTUnwrap(sink.uploads.first)
+        XCTAssertEqual(upload.bytesPerRow, 1216)
+        XCTAssertEqual(upload.pixels, bytes)
+    }
+
     func testDisplayImageLookupDoesNotRetainImages() throws {
         let images = GPUIDisplayImages()
         weak var released: CGImage?

@@ -233,6 +233,20 @@ final class GPUIDisplayImages {
     static let shared = GPUIDisplayImages()
     private static let opaque = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     private static let snapshots = NSHashTable<CGImage>(options: [.weakMemory, .objectPointerPersonality])
+    private final class Packed {
+        weak var image: CGImage?
+        let data: NSData
+
+        init(_ image: CGImage, _ data: NSData) {
+            self.image = image
+            self.data = data
+        }
+    }
+
+    private static var compressed: [ObjectIdentifier: Packed] = [:]
+    private static var compressedBytes = 0
+    private static var insertions = 0
+    private static let byteLimit = 32 << 20
     private static let snapshotLock = NSLock()
     private let lock = NSLock()
     private var images: [Key: [Candidate]] = [:]
@@ -252,7 +266,7 @@ final class GPUIDisplayImages {
         if let other = twin(of: image, sample: sample, in: candidates) { return other }
         let filled = Self.filling(image)
         guard filled !== image, let redrawn = Self.sample(filled) else { return keep(image, sample: sample, as: key) }
-        return twin(of: filled, sample: redrawn, in: candidates) ?? keep(filled, sample: redrawn, as: key)
+        return twin(of: filled, sample: redrawn, in: candidates) ?? keep(Self.compactSnapshot(filled), sample: redrawn, as: key)
     }
 
     private func twin(of image: CGImage, sample: Data, in candidates: [Candidate]) -> CGImage? {
@@ -262,7 +276,7 @@ final class GPUIDisplayImages {
             guard image.bitmapInfo == other.bitmapInfo, image.bytesPerRow == other.bytesPerRow,
                   image.shouldInterpolate == other.shouldInterpolate, image.renderingIntent == other.renderingIntent,
                   let pixels = image.dataProvider?.data, CFDataGetLength(pixels) == image.bytesPerRow * image.height,
-                  let previous = other.dataProvider?.data, CFEqual(pixels, previous) else { continue }
+                  let previous = Self.bytes(other), CFEqual(pixels, previous) else { continue }
             return other
         }
         return nil
@@ -289,6 +303,21 @@ final class GPUIDisplayImages {
         return snapshots.contains(image)
     }
 
+    // Reading the provider can pin the full raster for the lifetime of a cached image.
+    // Keep an independent lossless upload source for highly compressible thumbnails.
+    static func bytes(_ image: CGImage) -> CFData? {
+        if #available(macOS 10.15, *), image.bytesPerRow * image.height >= 128 * 1024 {
+            snapshotLock.lock()
+            let entry = compressed[ObjectIdentifier(image)]
+            let packed = entry?.image === image ? entry?.data : nil
+            snapshotLock.unlock()
+            if let packed, let data = try? packed.decompressed(using: .lz4), data.length == image.bytesPerRow * image.height {
+                return data as CFData
+            }
+        }
+        return image.dataProvider?.data
+    }
+
     private static func filling(_ image: CGImage) -> CGImage {
         guard image.bitmapInfo.rawValue == opaque, !ownsSnapshot(image) else { return image }
         let width = image.width, height = image.height, row = image.bytesPerRow
@@ -304,6 +333,37 @@ final class GPUIDisplayImages {
                                  shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent) else { return image }
         rememberSnapshot(made)
         return made
+    }
+
+    private static func compactSnapshot(_ image: CGImage) -> CGImage {
+        let width = image.width, height = image.height, row = image.bytesPerRow
+        guard #available(macOS 10.15, *), row * height >= 128 * 1024,
+              let pixels = image.dataProvider?.data as NSData?,
+              let packed = try? pixels.compressed(using: .lz4), packed.length < row * height / 3,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row,
+                                      space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return image }
+        // Keep the display raster independent of the bytes read for compression.
+        context.interpolationQuality = .none
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let fresh = context.makeImage()?.dataProvider,
+              let display = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row,
+                                    space: LoomRasterSpace.sRGB, bitmapInfo: image.bitmapInfo, provider: fresh, decode: nil,
+                                    shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent) else { return image }
+
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        insertions += 1
+        if insertions >= 32 {
+            compressed = compressed.filter { $0.value.image != nil }
+            compressedBytes = compressed.values.reduce(0) { $0 + $1.data.length }
+            insertions = 0
+        }
+        guard compressedBytes + packed.length <= byteLimit else { return image }
+        let old = compressed.updateValue(Packed(display, packed), forKey: ObjectIdentifier(display))
+        compressedBytes += packed.length - (old?.data.length ?? 0)
+        snapshots.add(display)
+        return display
     }
 
     private static func sample(_ image: CGImage) -> Data? {
