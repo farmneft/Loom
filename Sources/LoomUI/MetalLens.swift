@@ -1,5 +1,4 @@
 import Foundation
-import IOSurface
 import LoomCore
 import Metal
 
@@ -13,8 +12,7 @@ final class LoomMetalLens {
     let pill = LoomLensLayers.plain()
     let output = LoomMetalGlassLayer()
     private var link: LoomFrameLink?
-    private var surfaces: [IOSurface] = []
-    private var next = 0
+    private var targets = LoomMetalGlassTargets()
     private(set) var inFlight = 0
     private var x = MetalGlassSpringValue(0), y = MetalGlassSpringValue(0), w = MetalGlassSpringValue(0), h = MetalGlassSpringValue(0)
     private var p = MetalGlassSpringValue(0)
@@ -109,7 +107,7 @@ final class LoomMetalLens {
             l.removeFromSuperlayer()
         }
         output.contents = nil
-        surfaces = []
+        targets.clear()
         queued = []
         placed = false
     }
@@ -134,12 +132,7 @@ final class LoomMetalLens {
               let copy = LoomLayerCopy(root, presentation: !LoomMetalGlass.stills, limit: LoomLayerCopyLimit(stop: output, skipped: [], clip: plan.canvas)),
               let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
                                                background: root.backgroundColor ?? CGColor(gray: 1, alpha: 1), space: LoomRasterSpace.sRGB, owner: self) else { return }
-        if surfaces.count < 3 || surfaces[0].width != plan.width || surfaces[0].height != plan.height {
-            surfaces = (0..<3).compactMap { _ in LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height)?.0 }
-            next = 0
-        }
-        guard surfaces.count == 3,
-              let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surfaces[next], plane: 0) else { return }
+        guard let target = targets.texture(for: plan, on: pipelines.device) else { return }
         let local = CGRect(x: rect.minX - plan.canvas.minX, y: rect.minY - plan.canvas.minY, width: rect.width, height: rect.height)
         let pillOffset = dark ? 0.08 : -0.08
         let s = Double(scale)
@@ -158,8 +151,7 @@ final class LoomMetalLens {
             let z = MetalGlassPress.lensSourceSize(lens: local, scale: s)
             return pipelines.encode(plan, source: out, out: out, commandBuffer: cb, foregroundAspect: Double(z.width / z.height), layerOpacity: progress)
         }
-        let surface = surfaces[next]
-        next = (next + 1) % 3
+        let rendered = targets.advance()
         let place = { [weak self, weak host] in
             guard let self, let host else { return }
             let f = host.convert(plan.canvas, from: root)
@@ -178,7 +170,7 @@ final class LoomMetalLens {
                 self.inFlight -= 1
                 guard ok else { return }
                 LoomLayerTransaction.still {
-                    self.output.contents = surface
+                    rendered.present(on: self.output)
                     place()
                 }
             }) != nil else {
