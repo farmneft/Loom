@@ -87,7 +87,7 @@ final class MenuNavigationTests: XCTestCase {
     }
 
     func testReturnMatchesTheFirstEnabledLeafAndNeverRepeatsAnExplicitAction() {
-        let key = LoomMenuNavigation.ReturnKey(control: true, option: true, shift: true, command: true)
+        let key = LoomMenuNavigation.ReturnKey([.control, .option, .shift, .command])
         XCTAssertEqual(key.label(for: "\r"), "⌃⌥⇧⌘↩")
         XCTAssertEqual(key.label(for: "\u{3}"), "⌃⌥⇧⌘⌤")
         XCTAssertNil(key.label(for: "r"))
@@ -103,7 +103,7 @@ final class MenuNavigationTests: XCTestCase {
     }
 
     func testPlainReturnDefersToAnExplicitActionBeforeTheSelectedSubmenu() {
-        let key = LoomMenuNavigation.ReturnKey(control: false, option: false, shift: false, command: false)
+        let key = LoomMenuNavigation.ReturnKey([])
         let menu = LoomMenuEntry(title: "More", submenu: [LoomMenuEntry(title: "Rename")])
         XCTAssertEqual(key.selection(in: [menu], selected: 0, isRepeat: false), 0)
         XCTAssertNil(key.selection(in: [menu], selected: 1, isRepeat: false))

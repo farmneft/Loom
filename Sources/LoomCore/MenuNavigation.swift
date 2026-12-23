@@ -84,13 +84,18 @@ public enum LoomMenuNavigation {
     package struct ReturnKey {
         private let prefix: String
 
-        package init(control: Bool, option: Bool, shift: Bool, command: Bool) {
+        package init(_ modifiers: LoomModifierFlags) {
             var prefix = ""
-            if control { prefix += "⌃" }
-            if option { prefix += "⌥" }
-            if shift { prefix += "⇧" }
-            if command { prefix += "⌘" }
+            if modifiers.contains(.control) { prefix += "⌃" }
+            if modifiers.contains(.option) { prefix += "⌥" }
+            if modifiers.contains(.shift) { prefix += "⇧" }
+            if modifiers.contains(.command) { prefix += "⌘" }
             self.prefix = prefix
+        }
+
+        package init?(keyCode: UInt16, modifiers: LoomModifierFlags) {
+            guard keyCode == 36 || keyCode == 76 else { return nil }
+            self.init(modifiers)
         }
 
         package func label(for key: String) -> String? {
@@ -115,6 +120,19 @@ public enum LoomMenuNavigation {
                   entries[selected].selectable, entries[selected].enabled else { return nil }
             return selected
         }
+    }
+
+    package static func commandKey(keyCode: UInt16, characters: String, modifiers: LoomModifierFlags) -> String? {
+        guard modifiers.intersection([.command, .shift, .option, .control]) == .command else { return nil }
+        let fallback: String?
+        switch keyCode {
+        case 1: fallback = "⌘S"
+        case 8: fallback = "⌘C"
+        case 15: fallback = "⌘R"
+        case 14: fallback = "⌘E"
+        default: fallback = nil
+        }
+        return commandKey(characters: characters, fallback: fallback)
     }
 
     package static func commandKey(characters: String, fallback: String?) -> String? {

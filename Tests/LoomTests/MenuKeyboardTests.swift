@@ -9,7 +9,7 @@ final class MenuKeyboardTests: XCTestCase {
 
     private func key(_ name: String?, _ characters: String = "", command: Bool = false, isRepeat: Bool = false, shortcut: String? = nil) -> LoomMenuKeyPress {
         LoomMenuKeyPress(key: name, characters: characters, command: command, isRepeat: isRepeat,
-                         returnKey: LoomMenuNavigation.ReturnKey(control: false, option: false, shift: false, command: command), shortcut: shortcut)
+                         returnKey: LoomMenuNavigation.ReturnKey(command ? .command : []), shortcut: shortcut)
     }
 
     func testEscapeLeavesAnOpenSubmenuBeforeItClosesTheMenu() {
@@ -109,5 +109,43 @@ final class MenuKeyboardTests: XCTestCase {
         XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key: "return"), entries: [paste, copy], selected: 1), .activate(1))
         XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key: "escape"), entries: [paste, copy], selected: 1), .close)
         XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key: nil), entries: [paste, copy], selected: 1), .pass)
+    }
+
+    func testReturnAndKeypadEnterActivateOnPressButNotOnRelease() {
+        var keyboard = LoomMenuKeyboard(submenus: false)
+        let silent = LoomMenuEntry(title: "Silent", key: "⇧⌘↩")
+        for keyCode in [36, 76] as [UInt16] {
+            let press = LoomMenuKeyPress(keyCode: keyCode, characters: "\r", modifiers: [.command, .shift, .capsLock, .numericPad], isRepeat: false)
+            XCTAssertEqual(keyboard.press(press, entries: [copy, silent], selected: 0), .activate(1))
+            let release = LoomMenuKeyPress(keyCode: keyCode, characters: "\r", modifiers: [.command, .shift], isRepeat: false, isDown: false)
+            XCTAssertEqual(keyboard.press(release, entries: [copy, silent], selected: 0), .consume)
+            let held = LoomMenuKeyPress(keyCode: keyCode, characters: "\r", modifiers: [.command, .shift], isRepeat: true)
+            XCTAssertEqual(keyboard.press(held, entries: [copy, silent], selected: 0), .consume)
+        }
+    }
+
+    func testCommandShortcutsFollowTheLayoutAndFallBackToTheKeyPosition() {
+        func shortcut(_ keyCode: UInt16, _ characters: String, _ modifiers: LoomModifierFlags = .command) -> String? {
+            LoomMenuNavigation.commandKey(keyCode: keyCode, characters: characters, modifiers: modifiers)
+        }
+        for (keyCode, label) in [(1, "⌘S"), (8, "⌘C"), (14, "⌘E"), (15, "⌘R")] as [(UInt16, String)] {
+            XCTAssertEqual(shortcut(keyCode, "ы"), label)
+            XCTAssertEqual(shortcut(keyCode, ""), label)
+            XCTAssertNil(shortcut(keyCode, "x"))
+            XCTAssertNil(shortcut(keyCode, "c", []))
+            XCTAssertNil(shortcut(keyCode, "c", [.command, .shift]))
+        }
+        XCTAssertEqual(shortcut(34, "c", [.command, .capsLock]), "⌘C")
+        XCTAssertNil(shortcut(0, "ф"))
+        var keyboard = LoomMenuKeyboard(submenus: false)
+        let press = LoomMenuKeyPress(keyCode: 8, characters: "с", modifiers: .command, isRepeat: false)
+        XCTAssertEqual(keyboard.press(press, entries: [copy], selected: nil), .shortcut("⌘C"))
+    }
+
+    func testKeyCodesMoveTheSelectionAndLettersSearch() {
+        var keyboard = LoomMenuKeyboard(submenus: false)
+        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(keyCode: 125, characters: "\u{F701}", modifiers: [.numericPad, .function], isRepeat: false), entries: [copy, more], selected: 0), .select(1))
+        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(keyCode: 53, characters: "\u{1B}", modifiers: [], isRepeat: false), entries: [copy, more], selected: 0), .close)
+        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(keyCode: 46, characters: "m", modifiers: [], isRepeat: false), entries: [copy, more], selected: 0), .search(1))
     }
 }

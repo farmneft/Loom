@@ -5,12 +5,18 @@ public struct LoomMenuKeyPress {
     let characters: String
     let command: Bool
     let isRepeat: Bool
-    let returnKey: LoomMenuNavigation.ReturnKey?
+    package let returnKey: LoomMenuNavigation.ReturnKey?
     let shortcut: String?
 
     public init(key: String?) {
         self.init(key: key, characters: "", command: false, isRepeat: false,
-                  returnKey: LoomMenuNavigation.ReturnKey(control: false, option: false, shift: false, command: false), shortcut: nil)
+                  returnKey: LoomMenuNavigation.ReturnKey([]), shortcut: nil)
+    }
+
+    package init(keyCode: UInt16, characters: String, modifiers: LoomModifierFlags, isRepeat: Bool, isDown: Bool = true) {
+        self.init(key: LoomKeyNames.navigation(keyCode), characters: characters, command: modifiers.contains(.command), isRepeat: isRepeat,
+                  returnKey: isDown ? LoomMenuNavigation.ReturnKey(keyCode: keyCode, modifiers: modifiers) : nil,
+                  shortcut: LoomMenuNavigation.commandKey(keyCode: keyCode, characters: characters, modifiers: modifiers))
     }
 
     package init(key: String?, characters: String, command: Bool, isRepeat: Bool, returnKey: LoomMenuNavigation.ReturnKey?, shortcut: String?) {

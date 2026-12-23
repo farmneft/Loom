@@ -466,38 +466,17 @@ public enum LoomMenuLayout {
     }
 }
 
-private extension LoomMenuNavigation.ReturnKey {
-    init(_ flags: NSEvent.ModifierFlags) {
-        self.init(control: flags.contains(.control), option: flags.contains(.option),
-                  shift: flags.contains(.shift), command: flags.contains(.command))
-    }
-
-    init?(_ event: NSEvent) {
-        guard event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76 else { return nil }
-        self.init(event.modifierFlags)
-    }
-}
-
 extension LoomMenuNavigation {
     public static func returnKeyEquivalent(key: String, modifiers: NSEvent.ModifierFlags) -> String? {
-        ReturnKey(modifiers).label(for: key)
+        ReturnKey(LoomModifierFlags(modifiers)).label(for: key)
     }
 
     static func returnKeyEquivalent(_ entries: [LoomMenuEntry], for event: NSEvent) -> Int? {
-        ReturnKey(event)?.match(in: entries)
+        LoomMenuKeyPress(event).returnKey?.match(in: entries)
     }
 
     public static func keyEquivalent(for event: NSEvent) -> String? {
-        guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return nil }
-        let fallback: String?
-        switch event.keyCode {
-        case 1: fallback = "⌘S"
-        case 8: fallback = "⌘C"
-        case 15: fallback = "⌘R"
-        case 14: fallback = "⌘E"
-        default: fallback = nil
-        }
-        return commandKey(characters: event.characters ?? "", fallback: fallback)
+        commandKey(keyCode: event.keyCode, characters: event.characters ?? "", modifiers: LoomModifierFlags(event.modifierFlags))
     }
 
     public static func typed(_ event: NSEvent) -> String {
@@ -507,8 +486,8 @@ extension LoomMenuNavigation {
 
 extension LoomMenuKeyPress {
     init(_ event: NSEvent) {
-        self.init(key: LoomView.keyName(event), characters: event.characters ?? "", command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
-                  returnKey: LoomMenuNavigation.ReturnKey(event), shortcut: LoomMenuNavigation.keyEquivalent(for: event))
+        self.init(keyCode: event.keyCode, characters: event.characters ?? "", modifiers: LoomModifierFlags(event.modifierFlags),
+                  isRepeat: event.isARepeat, isDown: event.type == .keyDown)
     }
 }
 
