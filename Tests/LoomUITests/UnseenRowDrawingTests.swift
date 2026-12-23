@@ -126,4 +126,19 @@ final class UnseenRowDrawingTests: XCTestCase {
         for side in [view, eager] { side.scroll(try XCTUnwrap(side.firstScroll()), by: 76 * 18) }
         XCTAssertEqual(try preview(view, 24).frame, try preview(eager, 24).frame)
     }
+
+    func testPrefetchedRowsAreShapedInParallelLikeSerialOnes() throws {
+        let view = try makeView()
+        let scroll = try XCTUnwrap(view.firstScroll())
+        view.prewarmsListText = false
+        view.scroll(scroll, by: 76 * 60)
+        settle(view)
+        var parallel: [CGRect] = [], serial: [CGRect] = []
+        let rows = view.runtime.lazyForEaches[0].children
+        for row in rows { row.forEachDescendant { parallel.append($0.frame) } }
+        view.runtime.root.invalidateSubtreeLayout()
+        view.layoutEngine.layout(view.runtime.root, in: view.bounds.size)
+        for row in rows { row.forEachDescendant { serial.append($0.frame) } }
+        XCTAssertEqual(parallel, serial)
+    }
 }

@@ -2303,15 +2303,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private func layoutShapingInParallel(_ size: CGSize, minimum: Int = TextSystem.parallelMinimum) {
+    private func layoutShapingInParallel(_ size: CGSize, minimum: Int = TextSystem.parallelMinimum, trustsLearnedWidths: Bool = true) {
         var jobs: [(key: TextKey, widths: [CGFloat])] = []
         var exact: Set<Int> = []
         var owners: [Element] = []
         func collect(_ e: Element) {
             guard e.touched, !e.style.hidden, !e.layoutHeld else { return }
             if e.kind == .text, let k = textSystem.needsShaping(e), canShapeInBackground(k) {
-                let widths = textSystem.learnedWidths(e.node)
-                if !isLiveResizing, widths.count == 1, !layoutEngine.asksNaturalWidth(e) { exact.insert(jobs.count) }
+                var widths = textSystem.learnedWidths(e.node)
+                let asksNaturalWidth = layoutEngine.asksNaturalWidth(e)
+                if !isLiveResizing, widths.count == 1, !asksNaturalWidth { exact.insert(jobs.count) }
+                if !trustsLearnedWidths, asksNaturalWidth, widths.count > 1 { widths = [] }
                 jobs.append((k, widths))
                 owners.append(e)
             }
@@ -5900,6 +5902,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let pins = alignment == nil ? capturePins(limit: 1, only: only, excluding: excludingAnchors) : []
             if !committed, startsWithColdTextCache {
                 layoutShapingInParallel(bounds.size, minimum: 8)
+            } else if prefetch {
+                layoutShapingInParallel(bounds.size, minimum: 8, trustsLearnedWidths: false)
             } else {
                 layoutEngine.layout(runtime.root, in: bounds.size)
             }
