@@ -97,12 +97,12 @@ final class TextLayout {
             size = CGSize(width: ceil(layout.width), height: layout.height)
             boxes = layout.boxes
         }
-        let string = text.string, utf8 = Array(string.utf8), isHardEnd = utf8.last == 0x0A
-        let utf16Count = string.utf16.count
-        let isASCII = utf8.count == utf16Count
+        let string = text.string, utf8 = string.utf8, isHardEnd = utf8.last == 0x0A
+        let isASCII = utf8.count == text.length
         var utf16ToUtf8: [Int] = []
         if !isASCII {
-            utf16ToUtf8.reserveCapacity(utf16Count + 1)
+            utf16ToUtf8.reserveCapacity(text.length + 1)
+            let utf8 = Array(utf8)
             var byteIndex = 0
             while byteIndex < utf8.count {
                 let lead = utf8[byteIndex]
@@ -123,7 +123,7 @@ final class TextLayout {
         func byte(_ offset: Int) -> Int { isASCII ? offset : utf16ToUtf8[min(offset, utf16ToUtf8.count - 1)] }
         func end(_ line: LoomClusterBreaker.Measurer.Line) -> Int {
             let end = byte(NSMaxRange(line.characterRange))
-            return end > 0 && line.characterRange.length > 0 && utf8[end - 1] == 0x0A ? end - 1 : end
+            return end > 0 && line.characterRange.length > 0 && utf8[utf8.index(utf8.startIndex, offsetBy: end - 1)] == 0x0A ? end - 1 : end
         }
         ellipsisAt = flowed.last.flatMap { last in
             guard last.cut != nil else { return nil }
