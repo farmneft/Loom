@@ -461,7 +461,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
             let a = CABasicAnimation(keyPath: keyPath)
             a.fromValue = from
             a.toValue = to
-            a.duration = 0.2
+            a.duration = LoomSearchSlide.duration
             a.timingFunction = CAMediaTimingFunction(name: .easeOut)
             target.add(a, forKey: "search.resize." + keyPath)
         }
@@ -476,25 +476,23 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
         let layout = self.layout, h = layout.holderFrame
         icon.frame = layout.iconFrame
         placeholder.frame = layout.placeholderFrame
-        let moves = holder.frame.minX != h.minX
-        let slides = animated && moves
-        let previousX = slides ? (holder.presentation()?.frame.minX ?? holder.frame.minX) : h.minX
+        let slide = LoomSearchSlide(from: holder.frame.minX, to: h.minX, presentedX: holder.presentation()?.frame.minX, animated: animated, state: state)
         holder.frame = h
         clear.frame = layout.clearFrame(scale: scale)
         spinner.frame = layout.spinnerFrame
         placeParts()
-        if slides {
-            let slide = CABasicAnimation(keyPath: "transform.translation.x")
-            slide.fromValue = previousX - h.minX
-            slide.toValue = 0
-            slide.duration = 0.2
-            slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            holder.add(slide, forKey: "search.slide")
-            if state == .focus { input?.layer?.add(slide, forKey: "search.slide") }
-        } else if moves {
+        if let offset = slide.offset {
+            let animation = CABasicAnimation(keyPath: "transform.translation.x")
+            animation.fromValue = offset
+            animation.toValue = 0
+            animation.duration = LoomSearchSlide.duration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            holder.add(animation, forKey: "search.slide")
+            if slide.input == .slides { input?.layer?.add(animation, forKey: "search.slide") }
+        } else if slide.moves {
             holder.removeAnimation(forKey: "search.slide")
         }
-        if moves && (!animated || state == .none) {
+        if slide.input == .stops {
             input?.layer?.removeAnimation(forKey: "search.slide")
         }
     }
@@ -510,8 +508,7 @@ public final class LoomSearchField: NSObject, NSTextViewDelegate {
 
     private func sizeEditor(for size: CGSize) {
         guard let input else { return }
-        let used = usedSize(input)
-        let target = NSRect(x: 0, y: 0, width: max(used.width + 10, size.width), height: used.height)
+        let target = NSRect(origin: .zero, size: LoomSearchFieldGeometry.editorSize(text: usedSize(input), in: size))
         if input.frame != target { input.frame = target }
     }
 
@@ -878,8 +875,7 @@ private final class LoomSearchEditorControl: LoomNativeMotionControl {
         let renderedOffset = layer.presentation()?.transform.m41 ?? 0
         layer.removeAnimation(forKey: Self.motionKey)
         guard let curve else { return }
-        let offset = previousX + renderedOffset - frame.minX
-        let animation = curve.animation(keyPath: "transform.translation.x", from: offset, to: 0)
+        let animation = curve.animation(keyPath: "transform.translation.x", from: LoomSearchSlide.offset(from: previousX, rendered: renderedOffset, to: frame.minX), to: 0)
         layer.add(animation, forKey: Self.motionKey)
     }
 }

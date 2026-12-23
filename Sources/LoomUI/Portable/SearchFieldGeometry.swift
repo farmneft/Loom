@@ -35,6 +35,10 @@ public enum LoomSearchFieldGeometry {
         isBare ? 0 : width
     }
 
+    static func editorSize(text: CGSize, in size: CGSize) -> CGSize {
+        CGSize(width: max(text.width + 10, size.width), height: text.height)
+    }
+
     public static func imageSize(pixelWidth: Int, pixelHeight: Int, scale: CGFloat) -> CGSize {
         let scale = max(1, scale)
         return CGSize(width: CGFloat(pixelWidth) / scale, height: CGFloat(pixelHeight) / scale)
