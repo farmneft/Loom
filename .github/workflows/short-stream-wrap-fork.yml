@@ -1,0 +1,19 @@
+name: Loom rich-text streaming on macOS
+on:
+  push:
+    branches: [ci-loom-557-short-stream-wrap]
+permissions:
+  contents: read
+jobs:
+  text:
+    runs-on: macos-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo xcode-select --switch /Applications/Xcode_26.2.app
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: '6.2.3'
+      - run: swift test -j 4 --filter 'StreamingLineTests|CoreTextBackendTests' -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types

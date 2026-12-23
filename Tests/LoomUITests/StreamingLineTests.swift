@@ -38,6 +38,21 @@ final class StreamingLineTests: XCTestCase {
         }
     }
 
+    func testMediumAndLongStreamsKeepSeparateWrapsAtTheSameWidth() throws {
+        let system = TextSystem(theme: .light)
+        let medium = String(repeating: "Some office text café 日本語 and more words ", count: 16)
+        let long = String(repeating: "Another message with more text in its first line ", count: 35)
+        let initialMedium = try render(system, medium, "first")
+        let initialLong = try render(system, long, "first")
+
+        let nextMedium = try render(system, medium, "a longer ending")
+        let nextLong = try render(system, long, "a longer ending")
+        XCTAssertTrue(initialMedium.lines[0] === nextMedium.lines[0])
+        XCTAssertTrue(initialLong.lines[0] === nextLong.lines[0])
+        compare(nextMedium, try render(TextSystem(theme: .light), medium, "a longer ending"))
+        compare(nextLong, try render(TextSystem(theme: .light), long, "a longer ending"))
+    }
+
     func testChangingTailMatchesFullLayout() throws {
         let system = TextSystem(theme: .light)
         let unit = "Some text привет 👍🏽 日本語 hello مرحبا (12) 👩‍💻 hello "

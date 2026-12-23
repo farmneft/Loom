@@ -141,8 +141,22 @@ public final class TextSystem: TextMeasurer {
         let lines: [LoomShapedLine]
     }
 
-    private var previousWrap: WrappedText?
-    private var alternateWrap: WrappedText?
+    private struct WrapHistory {
+        var last: WrappedText?
+        var alternate: WrappedText?
+
+        func matching(_ width: CGFloat) -> WrappedText? {
+            last?.width == width ? last : alternate
+        }
+
+        mutating func record(_ wrap: WrappedText) {
+            if last?.width != wrap.width { alternate = last }
+            last = wrap
+        }
+    }
+
+    private var shortWraps = WrapHistory()
+    private var longWraps = WrapHistory()
     private var boxCache = BoxCache()
     private let lock = NSLock()
     private var warmedCount = 0
@@ -258,8 +272,8 @@ public final class TextSystem: TextMeasurer {
         defer { lock.unlock() }
         fonts.removeAll()
         plainEllipses.removeAll()
-        previousWrap = nil
-        alternateWrap = nil
+        shortWraps = WrapHistory()
+        longWraps = WrapHistory()
         typesetters = TypesetterCache()
         var fresh = BoxCache()
         swap(&fresh, &boxCache)
@@ -1207,14 +1221,7 @@ public final class TextSystem: TextMeasurer {
                 publish(truncated, for: w)
                 continue
             }
-            let previous: WrappedText?
-            if k.spans.isNull {
-                previous = nil
-            } else {
-                lock.lock()
-                previous = previousWrap?.width == w ? previousWrap : alternateWrap
-                lock.unlock()
-            }
+            let previous = k.spans.isNull ? nil : previousWrap(width: w, length: prepared.string.length)
             let box = shapePrepared(prepared, width: w, natural: ideal, preferTypesetter: false, borrowed: &borrowed, previous: previous, revision: revision)
             shapedCount += 1
             publish(box, for: w)
@@ -1491,7 +1498,7 @@ public final class TextSystem: TextMeasurer {
             }
         }
         let length = string.length
-        let reusable = length > 1_024 && length <= 32_768 && !k.spans.isNull && !k.secret && k.host == nil
+        let reusable = length >= 512 && length <= 32_768 && !k.spans.isNull && !k.secret && k.host == nil
             && prepared.limit == Int.max && k.truncation != TextKey.balance && firstLineIndent == 0
             && prepared.quoteRanges.isEmpty && prepared.parsedImages.isEmpty && prepared.parsedEmojis.isEmpty
             && string.startsWithLetter
@@ -1576,12 +1583,23 @@ public final class TextSystem: TextMeasurer {
             #endif
             lock.lock()
             if revision == generation {
-                if previousWrap?.width != width { alternateWrap = previousWrap }
-                previousWrap = WrappedText(label: string, width: width, palette: theme.identity, lines: lines)
+                let wrap = WrappedText(label: string, width: width, palette: theme.identity, lines: lines)
+                if length > 1_024 {
+                    longWraps.record(wrap)
+                } else if lines.count >= 5 {
+                    shortWraps.record(wrap)
+                }
             }
             lock.unlock()
         }
         return box
+    }
+
+    private func previousWrap(width: CGFloat, length: Int) -> WrappedText? {
+        guard length >= 512 else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return length > 1_024 ? longWraps.matching(width) : shortWraps.matching(width)
     }
 
     private func shape(_ k: TextKey, width: CGFloat, generation g: Int?, natural: TextBox? = nil) -> TextBox? {
@@ -1593,7 +1611,6 @@ public final class TextSystem: TextMeasurer {
         layoutCount += 1
         let theme = current
         let known = fonts[k.font]
-        let previous = k.spans.isNull ? nil : (previousWrap?.width == width ? previousWrap : alternateWrap)
         let revision = generation
         lock.unlock()
         let usesNativeFont = theme.nativeFont(k.font) != nil
@@ -1620,6 +1637,7 @@ public final class TextSystem: TextMeasurer {
                 lock.unlock()
             }
         }
+        let previous = k.spans.isNull ? nil : previousWrap(width: width, length: prepared.string.length)
         return shapePrepared(prepared, width: width, natural: natural, preferTypesetter: false, borrowed: &borrowed, previous: previous, revision: revision)
     }
 
