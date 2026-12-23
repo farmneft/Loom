@@ -176,7 +176,8 @@ final class SearchPredicateTests: XCTestCase {
         VStack {
             let a = filter(rows, r => matches(r.text, query) || matches(r.author, query))
             let b = filter(rows, r => query == "" || contains(r.text, query))
-            Text(count(a) + count(b))
+            let c = filter(rows, r => matches(r.text, query))
+            Text(count(a) + count(b) + count(c))
         }
         """)
         let rows = [
@@ -191,7 +192,7 @@ final class SearchPredicateTests: XCTestCase {
         }
         let reordered = Array(rows.reversed())
         let updated = [row(1, "station"), row(2, "station cat")] + Array(rows.dropFirst(2))
-        let queries = ["", "s", "st", "sta", "station", "station c", "s", "cat", "cafe",
+        let queries = ["missing", "missing longer", String(repeating: "m", count: 32), String(repeating: "m", count: 65), "", "s", "st", "sta", "station", "station c", "s", "cat", "cafe",
                        "cafe\u{301}", "alpha\r", "alpha\r\n", "п", "пр", "при",
                        "и", "и\u{306}", "station", "st", "", "station"]
         var search = LoomSearch()
@@ -199,7 +200,7 @@ final class SearchPredicateTests: XCTestCase {
         for (index, expr) in document.exprs.enumerated() {
             guard case .each(.filter, _, _)? = expr.code.last else { continue }
             tested += 1
-            for source in [rows, reordered, updated, [], rows] {
+            for source in [rows, reordered, updated, Array(rows.prefix(64)), Array(rows.prefix(128)), [], rows] {
                 for q in queries {
                     let slots: [Value] = [.list(source), .string(q)]
                     var work = 0, expectedWork = 0
@@ -210,7 +211,7 @@ final class SearchPredicateTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(tested, 2)
+        XCTAssertEqual(tested, 3)
     }
 
     private func makeRuntime(
