@@ -1,0 +1,43 @@
+name: LoomDesktop software Wayland rendering
+on:
+  push:
+    branches: [ci-loom-557-wayland-direct]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libdbus-1-dev libfontconfig-dev libudev-dev libvulkan-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers libegl-mesa0 sway ffmpeg pkg-config time
+          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: '6.2.3'
+      - name: Build LoomDesktop with the Wayland CPU stack
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          old = 'https://github.com/TelegramMessenger/gpui'
+          new = 'https://github.com/farmneft/gpui'
+          original = '7f73dec971bfbb0be7742f8819d113a6368c4b44'
+          candidate = 'b2ad3aebdda9b268d6a5fa4119692223968468d8'
+          for path in [Path('Devkit/gpui/Cargo.toml'), Path('Devkit/gpui/Cargo.lock')]:
+              source = path.read_text()
+              assert old in source and original in source, path
+              path.write_text(source.replace(old, new).replace(original, candidate))
+          PY
+          cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu --manifest-path Devkit/gpui/Cargo.toml > /dev/null
+          bash Devkit/desktop/package.sh
+      - name: Run LoomDesktop on Sway with WGPU and the CPU renderer
+        run: bash .github/scripts/loomdesktop-wayland-cpu-fork.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loomdesktop-wayland-cpu-measurements
+          path: wayland-cpu-results/
