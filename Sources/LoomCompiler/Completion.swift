@@ -379,7 +379,9 @@ public enum LoomCompletion {
         }
 
         if let prev = previousNonSpace(ns, dotPos), ["(", ":", ",", "=", "?", "[", "{"].contains(prev) {
-            return leadingDotCompletions(ns: ns, dotPos: dotPos, partial: partial, symbols: symbols, index: index)
+            return leadingDotCompletions(ns: ns, dotPos: dotPos, partial: partial, symbols: symbols, index: index) {
+                typedMembers(source, replacing: range, data: data, tokens: symbols.tokens)
+            }
         }
 
         if let typed = typedMembers(source, replacing: range, data: data, tokens: symbols.tokens) {
@@ -495,7 +497,7 @@ public enum LoomCompletion {
         return LoomCompletionIndex.rank(pool, partial: partial)
     }
 
-    private static func leadingDotCompletions(ns: NSString, dotPos: Int, partial: String, symbols: DocumentSymbols, index: LoomCompletionIndex) -> [LoomCompletionItem] {
+    private static func leadingDotCompletions(ns: NSString, dotPos: Int, partial: String, symbols: DocumentSymbols, index: LoomCompletionIndex, typed: () -> [LoomCompletionItem]?) -> [LoomCompletionItem] {
         if let expectedEnum = symbols.expectedEnumName(beforeDotAt: dotPos), let cases = symbols.enums[expectedEnum]?.cases {
             let pool = cases.map { c -> LoomCompletionIndex.IndexedItem in
                 let entry = LoomDocEntry(name: c, qualifiedName: "\(expectedEnum).\(c)", category: "Enum · \(expectedEnum)", kind: .enumCase, signature: ".\(c)", summary: "Case .\(c) of enum \(expectedEnum).")
@@ -503,6 +505,8 @@ public enum LoomCompletion {
             }
             return LoomCompletionIndex.rank(pool, partial: partial)
         }
+        let isComparison = symbols.isComparison(beforeDotAt: dotPos)
+        if isComparison, let cases = typed() { return rankLegacy(cases, partial) }
         let context = enclosingCallInfo(ns, dotPos)
         let call = context?.callee
         let fieldCall = call == nil ? enclosingCallInfo(ns, dotPos, throughList: true)?.callee : nil
@@ -576,6 +580,7 @@ public enum LoomCompletion {
             let list = alignValues + (call == "textAlign" ? ["natural"] : []) + (call == "HStack" || call == "align" || call == "alignment" ? ["firstBaseline"] : [])
             return rankValues(list, detail: "alignment", partial: partial)
         }
+        if !isComparison, let cases = typed() { return rankLegacy(cases, partial) }
         var fallback = index.colorTokens
         for a in alignValues {
             let e = LoomDocEntry(name: a, qualifiedName: ".\(a)", category: "Alignment", kind: .value, signature: ".\(a)", summary: "Alignment value .\(a).")

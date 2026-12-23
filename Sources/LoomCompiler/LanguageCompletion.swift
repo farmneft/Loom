@@ -721,12 +721,17 @@ struct DocumentSymbols {
         for op in ["==", "!="] where trimmed.hasSuffix(op) {
             let lhs = trimmed.dropLast(op.count).trimmingCharacters(in: .whitespaces)
             let ident = String(lhs.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "_" }.reversed())
-            if let type = variableType(named: ident, at: dotPos) {
+            if !lhs.dropLast(ident.count).hasSuffix("."), let type = variableType(named: ident, at: dotPos) {
                 let clean = type.hasSuffix("?") ? String(type.dropLast()) : type
                 if enums[clean] != nil { return clean }
             }
         }
         return nil
+    }
+
+    func isComparison(beforeDotAt dotPos: Int) -> Bool {
+        let line = LoomCompletion.lineBefore(source as NSString, dotPos).trimmingCharacters(in: .whitespaces)
+        return line.hasSuffix("==") || line.hasSuffix("!=")
     }
 
     func stateDoc(_ s: StateInfo) -> LoomDocEntry {
@@ -858,7 +863,8 @@ extension LoomCompletion {
             default: break
             }
         }
-        return complete(prefix + closers.reversed().joined())
+        let end = closers.reversed().joined()
+        return complete(prefix + end) ?? complete(prefix + " : nil" + end)
     }
 
     private static func importTokens(_ symbols: DocumentSymbols) -> [Token] {
