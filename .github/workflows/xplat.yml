@@ -2,6 +2,7 @@ name: Cross-platform Loom
 
 on:
   push:
+    branches-ignore: [ci-856-native-windows]
   pull_request:
   workflow_dispatch:
 

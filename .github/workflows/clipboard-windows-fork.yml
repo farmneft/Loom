@@ -1,0 +1,42 @@
+name: Native Windows clipboard
+
+on:
+  push:
+    branches:
+      - ci-856-native-windows
+
+permissions:
+  contents: read
+
+jobs:
+  clipboard:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 90492a9f9fd3527d5b93fe6c974985807a5fa1f2
+          path: telegram-platform
+          persist-credentials: false
+          sparse-checkout: |
+            packages/PlatformServices
+            packages/PlatformIsolation
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build the native GPUI host
+        shell: bash
+        working-directory: Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: Run clipboard tests with the real PlatformServices packages
+        shell: bash
+        run: |
+          export LOOM_HOST_LIBRARY="$(cygpath -m "$PWD/Devkit/gpui/target/release")"
+          export LOOM_PLATFORM_SERVICES="$(cygpath -m "$PWD/telegram-platform/packages/PlatformServices")"
+          export PATH="$PWD/Devkit/gpui/target/release:$PATH"
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test --package-path Devkit/desktop --filter 'ClipboardTests|PasteboardTransferTests'
