@@ -129,6 +129,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter = Painter(type: type, images: images, clock: clock, document: document)
         let images = images
         environment.sizes = { images.size($0) }
+        for (name, value) in scenario.secrets { _ = type.setSecret(value.text, for: name) }
         state = scenario.state.merging(extra) { $1 }
         libraries = (host ?? mock).libraries(prelude.libraries, for: document)
         rightToLeft = scenario.rightToLeft
@@ -164,6 +165,16 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func count(_ slot: String) -> Int { runtime.value(of: slot)?.asList?.count ?? 0 }
+
+    func setSecretText(_ text: String?, for name: String) {
+        guard type.setSecret(text, for: name) else { return }
+        func update(_ e: Element) {
+            if e.style.secretText == name { e.invalidateLayout() }
+        }
+        update(runtime.root)
+        runtime.root.forEachDescendant(update)
+        loom_host_redraw()
+    }
 
     private static func palette(_ options: Options, mockTheme: String?) throws -> Palette {
         if SystemTheme.isDark, let dark = try? Palette(file: options.theme, name: options.resolvedTheme(mockTheme: mockTheme, systemIsDark: true)) { return dark }

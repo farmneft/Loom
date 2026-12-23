@@ -343,14 +343,12 @@ public final class TextSystem: TextMeasurer {
 
     private func key(_ e: Element) -> TextKey { key(e, e.style) }
 
-    private var secretTexts: [String: String] = [:]
+    private var secretTexts = LoomSecretTexts()
 
     func setSecretText(_ text: String?, for name: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard secretTexts[name] != text else { return false }
-        secretTexts[name] = text
-        return true
+        return secretTexts.set(text, for: name)
     }
 
     func secretText(for name: String) -> String? {
@@ -360,9 +358,9 @@ public final class TextSystem: TextMeasurer {
     }
 
     func secretText(for name: String, format: String) -> String? {
-        guard let secret = secretText(for: name) else { return nil }
-        guard let placeholder = format.range(of: "%@") else { return secret }
-        return format.replacingCharacters(in: placeholder, with: secret)
+        lock.lock()
+        defer { lock.unlock() }
+        return secretTexts.text(for: name, format: format)
     }
 
     private func key(_ e: Element, _ s: ElementStyle) -> TextKey {

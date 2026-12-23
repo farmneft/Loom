@@ -183,6 +183,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
 
     var palette: Palette { didSet { generation += 1 } }
     private(set) var generation = 0
+    private var secrets = LoomSecretTexts()
     let images: Images
     let shaper = HostTextShaper()
     let spoilers = Spoilers()
@@ -224,6 +225,18 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
 
     func keep(_ block: TextBlock) { block.stamp = frame }
 
+    func setSecret(_ text: String?, for name: String) -> Bool {
+        guard secrets.set(text, for: name) else { return false }
+        generation += 1
+        blocks.removeAll()
+        return true
+    }
+
+    func secret(_ e: Element) -> String? {
+        let name = e.style.secretText
+        return name.isEmpty ? nil : secrets.text(for: name, format: e.style.secretFormat) ?? ""
+    }
+
     func line(_ text: String, _ face: Face, _ ink: Ink, width: Double = .infinity) -> TextBlock {
         block(Key(spans: [Span(text: text.isEmpty ? "\u{200b}" : text, face: face, ink: ink)], width: width, limit: 1))
     }
@@ -238,7 +251,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         if s.strikethrough { flags |= 4 }
         let face = palette.face(spec)
         let lineHeight = spec.lineHeight(pointSize: CGFloat(face.size)).map { Double($0) }
-        let parsed = s.markdown.isEmpty && s.spans.isNull ? nil : e.textRuns
+        let secret = secret(e), parsed = secret != nil || s.markdown.isEmpty && s.spans.isNull ? nil : e.textRuns
         let shown = drawing || parsed?.hasSpoiler == true ? spoilers.shown(e, parsed, drawing: drawing) : 0
         if let parsed, !parsed.isPlain, !parsed.string.isEmpty {
             var rich = content(parsed.rich, spec, base, flags, kern: Double(s.kerning), link: s.markdownLinkInk, shown: shown, for: e)
@@ -246,7 +259,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
             rich.base = face
             return rich
         }
-        let text = parsed?.string ?? s.rawText
+        let text = secret ?? parsed?.string ?? s.rawText
         let span = Span(text: text.isEmpty ? "\u{200b}" : text, face: face, flags: flags, kern: Double(s.kerning))
         return Content(spans: [span], marks: [], tint: base, lineHeight: lineHeight)
     }

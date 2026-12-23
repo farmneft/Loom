@@ -6,6 +6,7 @@ struct Scenario {
     var update: [String: Value] = [:]
     var libraries: [String: Value] = [:]
     var strings: [String: Value] = [:]
+    var secrets: [String: Value] = [:]
     var theme: String?
     var rightToLeft = false
     var width: Double?
@@ -42,6 +43,7 @@ struct Scenario {
         update.merge(fields["update"]?.fields ?? [:], uniquingKeysWith: merge)
         libraries.merge(fields["libraries"]?.fields ?? [:]) { $1 }
         strings.merge(fields["strings"]?.fields ?? [:]) { $1 }
+        secrets.merge(fields["secrets"]?.fields ?? [:]) { $1 }
         theme = fields["theme"]?.asString ?? theme
         if let direction = fields["direction"]?.asString { rightToLeft = direction == "rtl" }
         width = fields["width"]?.asDouble ?? width
