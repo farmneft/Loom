@@ -549,3 +549,388 @@ extension LoomMultilineField {
         return selector == #selector(NSResponder.insertNewline(_:)) && !modifiers.intersection([.shift, .option]).isEmpty
     }
 }
+
+extension LoomView {
+    func keyFieldResponder(_ e: Element) -> NSResponder? {
+        if e.kind == .timePicker, let layer = e.renderObject as? TimePickerLayer {
+            layer.view = self
+            return layer.responder
+        }
+        if e.kind == .codeField, let layer = e.renderObject as? CodeFieldLayer {
+            layer.view = self
+            return layer.responder
+        }
+        if e.kind == .keyEntry, let layer = e.renderObject as? KeyEntryLayer {
+            layer.view = self
+            return layer.responder
+        }
+        return nil
+    }
+
+    func keyEntryCursor(at p: CGPoint) -> NSCursor? {
+        keyEntry(at: p) != nil ? .iBeam : nil
+    }
+
+    func resignKeyFieldFocus() {
+        guard let window, let responder = window.firstResponder as? LoomKeyFieldResponder, responder.view === self else { return }
+        window.makeFirstResponder(nil)
+    }
+
+    func screenRect(_ rect: CGRect, in layer: CALayer) -> CGRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(content.convert(rect, from: layer), to: nil))
+    }
+}
+
+class LoomKeyFieldResponder: NSResponder {
+    weak var field: LoomKeyFieldLayer?
+    var view: LoomView? { field?.view }
+
+    override var nextResponder: NSResponder? {
+        get { view }
+        set {}
+    }
+
+    override var acceptsFirstResponder: Bool { field?.acceptsFocus == true && view?.isPassivePreview != true }
+
+    override func becomeFirstResponder() -> Bool {
+        acceptsFirstResponder && field?.becameFocused() == true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        field?.resignedFocus()
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if field?.keyDown(event) != true { super.keyDown(with: event) }
+    }
+}
+
+extension KeyEntryLayer: LoomKeyFieldLayer {
+    func keyDown(_ event: LoomInputEvent) -> Bool {
+        switch state.key(event.keyCode, shift: event.eventModifiers.contains(.shift), busy: isBusy) {
+        case let .moveFocus(forward): moveFocus(forward: forward)
+        case let .send(record): send(record)
+        case .interpret:
+            if let event = event as? NSEvent { responder.interpretKeyEvents([event]) }
+        case .ignored: break
+        }
+        return true
+    }
+}
+
+final class LoomKeyEntryResponder: LoomKeyFieldResponder {
+    private var entry: KeyEntryLayer? { field as? KeyEntryLayer }
+
+    override func insertText(_ insertString: Any) {
+        guard let entry else { return }
+        entry.send(entry.state.insert((insertString as? NSAttributedString)?.string ?? (insertString as? String) ?? "", busy: entry.isBusy))
+    }
+
+    override func doCommand(by selector: Selector) {
+        guard let entry else { return }
+        if !entry.perform(entry.state.action(for: NSStringFromSelector(selector), busy: entry.isBusy)) { nextResponder?.doCommand(by: selector) }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let entry else { return }
+        entry.send(entry.state.selectAll(busy: entry.isBusy))
+    }
+
+    @objc func copy(_ sender: Any?) {
+        guard let selected = entry?.state.entry.selected, !selected.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(selected, forType: .string)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        guard let entry, let record = entry.state.cut(busy: entry.isBusy) else { return }
+        copy(sender)
+        entry.send(record)
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let entry else { return }
+        entry.send(entry.state.paste(busy: entry.isBusy) { NSPasteboard.general.string(forType: .string) })
+    }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let entry else { return false }
+        return entry.state.validates(item.action.map(NSStringFromSelector), busy: entry.isBusy) { NSPasteboard.general.string(forType: .string) != nil }
+    }
+}
+
+final class LoomKeyEntryAccessibility: NSAccessibilityElement {
+    weak var entry: KeyEntryLayer?
+
+    init(entry: KeyEntryLayer) {
+        self.entry = entry
+        super.init()
+    }
+
+    private var state: LoomKeyEntryState { entry?.state ?? LoomKeyEntryState() }
+
+    func post(_ change: LoomKeyEntryState.Change) {
+        if change.text { NSAccessibility.post(element: self, notification: .valueChanged) }
+        if change.text || change.selection { NSAccessibility.post(element: self, notification: .selectedTextChanged) }
+    }
+
+    override func accessibilityParent() -> Any? { entry?.view }
+    override func accessibilityFrame() -> NSRect { entry?.screenFrame ?? .zero }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+    override func accessibilityLabel() -> String? { state.accessibilityLabel }
+    override func accessibilityValue() -> Any? { state.entry.text }
+    override func accessibilityValueDescription() -> String? { state.accessibilityValueDescription }
+    override func isAccessibilityEnabled() -> Bool { entry?.state.locked == false }
+    override func isAccessibilityFocused() -> Bool { entry?.isFocused ?? false }
+    override func accessibilityNumberOfCharacters() -> Int { state.fullRange.length }
+    override func accessibilityInsertionPointLineNumber() -> Int { 0 }
+    override func accessibilitySelectedTextRange() -> NSRange { state.selectedRange }
+    override func accessibilitySelectedText() -> String? { entry?.state.entry.selected }
+    override func accessibilityVisibleCharacterRange() -> NSRange { state.fullRange }
+    override func accessibilityString(for range: NSRange) -> String? { state.string(in: range) }
+    override func accessibilityLine(for index: Int) -> Int { 0 }
+    override func accessibilityRange(forLine line: Int) -> NSRange { state.fullRange }
+
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(setAccessibilityValue(_:)) || selector == #selector(setAccessibilitySelectedTextRange(_:)) { return isAccessibilityEnabled() }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+
+    override func setAccessibilityFocused(_ focused: Bool) {
+        guard focused, let entry, !entry.isFocused, entry.responder.acceptsFirstResponder else { return }
+        entry.view?.window?.makeFirstResponder(entry.responder)
+    }
+
+    override func setAccessibilityValue(_ value: Any?) {
+        guard let entry else { return }
+        entry.send(entry.state.set((value as? String) ?? (value as? NSAttributedString)?.string ?? "", busy: entry.isBusy))
+    }
+
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        guard let entry else { return }
+        entry.send(entry.state.select(range, busy: entry.isBusy))
+    }
+
+    override func accessibilityPerformConfirm() -> Bool {
+        guard let entry, entry.state.accepts(busy: entry.isBusy) else { return false }
+        entry.submit()
+        return true
+    }
+}
+
+final class LoomTimePickerAccessibility: NSAccessibilityElement {
+    weak var picker: TimePickerLayer?
+
+    init(picker: TimePickerLayer) {
+        self.picker = picker
+        super.init()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityEnabled() -> Bool { picker?.isEnabled ?? false }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { picker?.speech.label }
+    override func accessibilityValue() -> Any? { picker?.speech.value }
+    override func accessibilityChildren() -> [Any]? { picker?.fieldAccessibilityElements }
+    override func accessibilityFrame() -> NSRect { picker?.screenFrame ?? .zero }
+    override func accessibilityParent() -> Any? { picker?.view }
+}
+
+final class LoomTimeFieldElement: NSAccessibilityElement {
+    weak var picker: TimePickerLayer?
+    let index: Int
+
+    init(picker: TimePickerLayer, index: Int) {
+        self.picker = picker
+        self.index = index
+        super.init()
+    }
+
+    func announceFocus() { NSAccessibility.post(element: self, notification: .focusedUIElementChanged) }
+
+    override func accessibilityParent() -> Any? { picker?.accessibilityGroup }
+    override func accessibilityRole() -> NSAccessibility.Role? { .incrementor }
+    override func isAccessibilityEnabled() -> Bool { picker?.isEnabled == true }
+    override func accessibilityLabel() -> String? { picker?.speech.field(index)?.label }
+    override func accessibilityValue() -> Any? { picker?.speech.field(index)?.value }
+    override func accessibilityFrame() -> NSRect { picker?.fieldFrame(index) ?? .zero }
+    override func isAccessibilityFocused() -> Bool { picker?.isFieldFocused(index) ?? false }
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { picker?.focus(index) }
+    }
+    override func accessibilityPerformIncrement() -> Bool {
+        picker?.adjust(index, up: true) ?? false
+    }
+    override func accessibilityPerformDecrement() -> Bool {
+        picker?.adjust(index, up: false) ?? false
+    }
+}
+
+final class LoomTimeTextLayer: CALayer {
+    private(set) var string = ""
+    private(set) var color: CGColor = .black
+    private(set) var fill: CGColor?
+    var radius: CGFloat = 0
+    var inset: CGSize = .zero
+    var centered = false
+    var font: LoomFont = TimePickerLayer.font
+
+    override init() {
+        super.init()
+        needsDisplayOnBoundsChange = true
+    }
+
+    override init(layer: Any) {
+        super.init(layer: layer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func action(forKey event: String) -> CAAction? { nil }
+
+    func configure(string: String, color: CGColor, fill: CGColor?, scale: CGFloat) {
+        guard string != self.string || color != self.color || fill != self.fill || scale != contentsScale else { return }
+        self.string = string
+        self.color = color
+        self.fill = fill
+        contentsScale = scale
+        setNeedsDisplay()
+    }
+
+    private struct Metrics {
+        let line: CTLine
+        let width: CGFloat
+        let size: CGSize
+        let baseline: CGFloat
+    }
+
+    private var cached: (String, Metrics)?
+
+    private func metrics() -> Metrics {
+        if let (s, m) = cached, s == string { return m }
+        let font = self.font
+        let line = LoomCoreTextBackend.line(string, font: font, fromContext: true)
+        let width = LoomTypesetter.lineWidth(line)
+        let lineHeight = floor(font.ascender - font.descender)
+        let spacing = floor(lineHeight * 0.12)
+        let m = Metrics(line: line, width: width, size: CGSize(width: ceil(width), height: ceil(lineHeight + spacing)), baseline: floor(lineHeight - spacing * 2) + LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing))
+        cached = (string, m)
+        return m
+    }
+
+    func measure() -> CGSize {
+        let s = metrics().size
+        return CGSize(width: s.width + inset.width, height: s.height + inset.height)
+    }
+
+    override func draw(in ctx: CGContext) {
+        let m = metrics()
+        if !contentsAreFlipped() {
+            ctx.translateBy(x: 0, y: bounds.height)
+            ctx.scaleBy(x: 1, y: -1)
+        }
+        if let fill {
+            ctx.saveGState()
+            ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.clip()
+            ctx.setFillColor(fill)
+            ctx.fill(bounds)
+            ctx.restoreGState()
+        }
+        let x = ((bounds.width - m.size.width) / 2).rounded()
+        let y = ((bounds.height - m.size.height) / 2).rounded()
+        let pen = centered ? (m.size.width - m.width) / 2 : 0
+        ctx.setAllowsFontSubpixelPositioning(true)
+        ctx.setShouldSubpixelPositionFonts(true)
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+        ctx.setAllowsFontSmoothing(contentsScale == 1)
+        ctx.setShouldSmoothFonts(contentsScale == 1)
+        ctx.setFillColor(color)
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.textPosition = CGPoint(x: x + pen, y: y + m.baseline)
+        CTLineDraw(m.line, ctx)
+    }
+}
+
+final class LoomCodeFieldResponder: LoomKeyFieldResponder {
+    @objc func paste(_ sender: Any?) {
+        (field as? CodeFieldLayer)?.paste()
+    }
+}
+
+extension CodeFieldLayer: LoomKeyFieldLayer {
+    var cellLayers: [CALayer] { cells.map(\.layer) }
+
+    func keyDown(_ event: LoomInputEvent) -> Bool {
+        switch LoomCodeFieldKey(event, locked: locked, busy: isBusy) {
+        case let .digit(digit): type(digit)
+        case .delete: delete()
+        case let .move(right): move(right: right, wrap: true)
+        case .submit: invoke()
+        case let .leave(forward): view?.moveFocus(from: self, forward: forward)
+        case .refuse:
+            if let i = focusedCell, i < cells.count { shake(i) }
+            NSSound.beep()
+        case .ignore: break
+        case .pass: return false
+        }
+        return true
+    }
+
+    func paste() {
+        guard !locked, !isBusy, let items = NSPasteboard.general.pasteboardItems,
+              let digits = LoomCodeEntry.pasted(items.map { $0.string(forType: .string) ?? "" }) else { return }
+        insert(digits)
+    }
+}
+
+final class LoomCodeFieldAccessibility: NSAccessibilityElement {
+    weak var field: CodeFieldLayer?
+
+    init(field: CodeFieldLayer) {
+        self.field = field
+        super.init()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? {
+        guard let label = field?.label, !label.isEmpty else { return nil }
+        return label
+    }
+    override func accessibilityValue() -> Any? { field?.code }
+    override func accessibilityChildren() -> [Any]? { field?.accessibilityCells }
+    override func accessibilityFrame() -> NSRect { field?.screenFrame ?? .zero }
+    override func accessibilityParent() -> Any? { field?.view }
+}
+
+final class LoomCodeCellElement: NSAccessibilityElement {
+    weak var field: CodeFieldLayer?
+    let index: Int
+
+    init(field: CodeFieldLayer, index: Int) {
+        self.field = field
+        self.index = index
+        super.init()
+    }
+
+    func announceFocus() { NSAccessibility.post(element: self, notification: .focusedUIElementChanged) }
+
+    override func accessibilityParent() -> Any? { field?.accessibilityGroup }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+    override func accessibilityLabel() -> String? {
+        field?.cellName(index)
+    }
+    override func accessibilityValue() -> Any? { field?.cellValue(index) }
+    override func accessibilityFrame() -> NSRect { field?.screenFrame(index) ?? .zero }
+    override func isAccessibilityFocused() -> Bool { field?.isCellFocused(index) ?? false }
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { field?.focus(index) }
+    }
+}
