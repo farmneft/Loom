@@ -29,6 +29,7 @@ mod row_ways;
 mod offscreen;
 mod scene_keys;
 mod swipes;
+mod told_frames;
 pub(crate) mod selection;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
@@ -84,6 +85,7 @@ struct LivePage {
     activation: Option<(u64, u32)>,
     spoken_step: Option<interaction::SpokenStep>,
     media: media_slots::Changes,
+    told: told_frames::ToldFrames,
     element_scratch: Vec<u8>,
     control_resources: Vec<Vec<u8>>,
     metrics: Measurements,
@@ -157,6 +159,7 @@ impl LivePage {
             activation: None,
             spoken_step: None,
             media: Default::default(),
+            told: Default::default(),
             element_scratch: Vec::new(),
             control_resources: Vec::new(),
             metrics,
@@ -531,6 +534,7 @@ struct Hosted {
     prep_req: Vec<u8>,
     prep_elem: Vec<u8>,
     prep_entries: Vec<(u64, u32, i64, usize, usize, bool, Option<f64>)>,
+    asked_leaves: Vec<u32>,
 }
 
 impl Hosted {
@@ -554,6 +558,7 @@ impl Hosted {
             prep_req: Vec::new(),
             prep_elem: Vec::new(),
             prep_entries: Vec::new(),
+            asked_leaves: Vec::new(),
         }
     }
 
@@ -1082,6 +1087,7 @@ impl TextHost for Measurements {
     fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, text: Option<(f64, bool)>, placed: bool) -> Option<Size> {
         let host = self.hosted.as_mut()?;
         let item = session.instances().get(instance as usize)?;
+        host.asked_leaves.push(instance);
         host.reset_scratch();
         host.scratch.extend_from_slice(&instance.to_le_bytes());
         host.scratch.extend_from_slice(&item.node.0.to_le_bytes());

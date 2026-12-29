@@ -2037,7 +2037,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if missing { return None; }
             result?;
         }
-        [Input::Text("invalidateLayout")] => page.invalidate_host_layout(),
+        [Input::Text("invalidateLayout")] => {
+            live.told = Default::default();
+            page.invalidate_host_layout();
+        }
         [Input::Text("hostElement"), way, width, height, Input::Bool(stale), ref origin @ ..] => {
             page.prepare_host_rows().ok()?;
             let identity = row_ways::rows(page, &[way])?.pop()??;
@@ -2074,6 +2077,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
                 _ => return None,
             }
+            if mode == "measureHost" { live.told = Default::default(); }
             let before = page.snapshot().ok()?.layout.layout.measure_count;
             let mut settled = Vec::new();
             let size = live.metrics.proposal(page, &surface, proposal, (mode == "measureHost").then_some(&mut settled), reason)?;
@@ -2784,6 +2788,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let tree = &snapshot.layout.layout.tree;
             let placement = mode == "placedFrames";
             let host = placement || mode == "hostFrames";
+            let mut known = std::mem::take(&mut live.told);
+            w.0.reserve(96 * snapshot.session.instances().len());
             let mut rows = std::collections::HashMap::<u32, Vec<u32>>::new();
             let instances = snapshot.session.instances();
             if host {
@@ -2793,6 +2799,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     }
                 }
             }
+            let hosted = live.metrics.hosted.as_mut();
+            let context = hosted.as_ref().and_then(|host| host.context);
+            let asked = hosted.map(|host| std::mem::take(&mut host.asked_leaves)).unwrap_or_default();
+            let mut telling = placement.then(|| known.tell(snapshot.session, context, asked));
             let (mut lazy, mut told) = (None, vec![]);
             let mut placed = Vec::new();
             for (at, item) in instances.iter().enumerate() {
@@ -2822,6 +2832,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let host_list = host && (list || movable);
                 if list && !host { lazy = Some(at as u32); }
                 let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll | Kind::TokenField));
+                if let Some(telling) = &mut telling {
+                    telling.enter(snapshot.session, at as u32, &mut w);
+                    if scroll.is_some() || host_list { telling.keep_row(); }
+                }
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
                 let measured = placement && node.has(bit::MEASURED);
@@ -2829,6 +2843,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let table = (placement && list).then(|| tree.rows(element)).filter(|r| {
                     r.offsets.len() == r.elements.len() && r.heights.len() == r.elements.len()
                 });
+                let traits = w.0.len();
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
                     | u8::from(scroll.is_some()) << 2 | u8::from(host_list) << 3
                     | u8::from(measured) << 4 | u8::from(pager) << 5 | u8::from(table.is_some()) << 6
@@ -2873,6 +2888,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     for anchor in &mut placed { anchor.list(tree, element, item.node.0, table); }
                 }
                 if let Some(r) = table {
+                    let start = w.0.len();
                     w.count(r.cells.map_or(0, |g| g.columns))?;
                     if let Some(g) = r.cells {
                         w.floats(&[g.width, g.spacing, g.row_spacing, g.total, g.height])?;
@@ -2883,6 +2899,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.floats(&r.heights)?;
                     w.count(r.headers.len())?;
                     for &header in &r.headers { w.count(header)?; }
+                    if telling.as_mut().is_some_and(|telling| telling.knows_table(at as u32, &w.0[start..])) {
+                        w.0.truncate(start);
+                        w.0[traits] &= !(1 << 6);
+                    }
                 }
                 if host_list {
                     let (visible, pin) = if list {
@@ -2904,9 +2924,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.u32(index)?;
                     w.floats(&[dy])?;
                     let realized = rows.get(&(at as u32)).map_or(&[][..], Vec::as_slice);
-                    w.count(realized.len())?;
-                    for index in realized { w.u32(*index)?; }
+                    if let Some(telling) = &mut telling {
+                        telling.rows(at as u32, realized, &mut w)?;
+                    } else {
+                        w.count(realized.len())?;
+                        for index in realized { w.u32(*index)?; }
+                    }
                 }
+            }
+            if let Some(telling) = telling {
+                telling.finish(&mut w)?;
+                live.told = known;
             }
             for report in placed {
                 if let Some(anchor) = live.scrolls.anchors.get_mut(&snapshot.layout.identity(report.scroll)) {
@@ -3000,6 +3028,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u64(session.row_updates())?;
             w.u64(session.revision())?;
             if prior == Some(session.revision()) { return Some(w.0); }
+            let told = std::mem::take(&mut live.told);
             let immediate = prior.and_then(|revision| revision.checked_add(1)) == Some(session.revision());
             let previous = session.previous_elements(prior);
             let delta = session.host_changes(prior);
@@ -3051,6 +3080,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
             write_tree(session, snapshot.layout, 0, &mut w, &kept, host::append_inspected)?;
+            if prior.is_some() { live.told = told; }
         }
         [Input::Text("placedTree")] => {
             let snapshot = page.snapshot().ok()?;

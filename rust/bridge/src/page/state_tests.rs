@@ -39,7 +39,7 @@ fn rows(count: usize) -> Vec<u8> {
     list(&(0..count).map(row).collect::<Vec<_>>())
 }
 
-fn ask(page: u64, args: &[Vec<u8>]) -> Option<Vec<u8>> {
+pub(super) fn ask(page: u64, args: &[Vec<u8>]) -> Option<Vec<u8>> {
     read(step(page, Some(&[b"LPS1LPI1".to_vec(), list(args)].concat()), Output::Advance))
 }
 
