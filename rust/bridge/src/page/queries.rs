@@ -2033,19 +2033,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 *reason = Reason::Pending;
                 return None;
             }
-            let at = match args {
-                [] | [Input::Null] => unique(&snapshot, name, None, reason)?,
+            let mut named = || {
+                let at = unique(&snapshot, name, None, reason)?;
+                Some((at, snapshot.layout.laid_instance(snapshot.session, at)?))
+            };
+            let (at, placed) = match args {
+                [] | [Input::Null] => named()?,
                 [Input::Text("opening")] => match activation {
-                    Some(at) => at,
-                    None => unique(&snapshot, name, None, reason)?,
+                    Some(at) => (at, at),
+                    None => named()?,
                 },
-                [Input::Bool(true)] => { *reason = Reason::Stale; activation? }
+                [Input::Bool(true)] => { *reason = Reason::Stale; let at = activation?; (at, at) }
                 [Input::List([generation, Input::Int(identity)])] => {
                     *reason = Reason::Stale;
                     if integer::<u64>(*generation)? != id { return None }
                     let at = snapshot.layout.mounted_instance(loom_runtime::identity::InstanceId(*identity as u64))?;
                     if !snapshot.layout.instance_has_id(snapshot.session, at, name).ok()? { return None }
-                    at
+                    (at, at)
                 }
                 _ => return None,
             };
@@ -2054,7 +2058,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
             }
             *reason = Reason::Absent;
-            let f = page.visible_frame(at, slide(scroll, distance)?, 0.).ok()??;
+            let f = page.visible_frame(placed, slide(scroll, distance)?, 0.).ok()??;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("highlighted")] => {
@@ -2667,7 +2671,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text(op @ ("frame" | "drawnFrame")), Input::Text(name)] if !name.is_empty() => {
             *reason = Reason::Unavailable;
-            let at = unique(&page.snapshot().ok()?, name, None, reason)?;
+            let snapshot = page.snapshot().ok()?;
+            let at = snapshot.layout.laid_instance(snapshot.session, unique(&snapshot, name, None, reason)?)?;
             let f = if op == "frame" {
                 page.control_frame(at).ok()?
             } else {
@@ -2694,8 +2699,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 if Some(snapshot.revision) != live.presented { *reason = Reason::Pending; return None }
                 unique(&snapshot, name, None, reason)?
             };
+            let snapshot = page.snapshot().ok()?;
+            let at = snapshot.layout.laid_instance(snapshot.session, at)?;
             if skip_hidden {
-                let snapshot = page.snapshot().ok()?;
                 let element = snapshot.layout.element(at as usize)?;
                 if snapshot.layout.layout.tree.style(element).has(loom_runtime::layout::style::flag::HIDDEN) {
                     return None;
