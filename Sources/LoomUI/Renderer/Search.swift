@@ -52,8 +52,16 @@ public struct SearchLayout {
     }
 }
 
-private final class SearchSpinner {
+final class SearchSlide {
+    private var slide = LoomSearchSlide()
     var pause = LoomPausedLoop()
+
+    static func of(_ e: Element) -> SearchSlide { e.drawn(by: SearchSlide()) }
+
+    func offset(to x: Double, focused: Bool, still: Bool, at time: Double) -> Double {
+        slide = loom_search_slide(slide, x, focused, still, time)
+        return slide.offset
+    }
 }
 
 enum SearchIcon {
@@ -77,17 +85,20 @@ extension Painter {
         images.holds(name) && images.size(name) != nil ? .image(name, nil) : nil
     }
 
-    public func search(_ e: Element, _ search: SearchLayout, _ block: TextBlock, _ c: Canvas) {
-        if let spinner = search.spinner { spinnerFins(e, &e.drawn(by: SearchSpinner()).pause, c, spinner, palette.ink(e.effectiveForeground, "text")) }
-        guard let frame = search.icon else { return }
+    public func search(_ e: Element, _ search: SearchLayout, _ block: TextBlock, _ c: Canvas) -> Double {
+        if let spinner = search.spinner { spinnerFins(e, &SearchSlide.of(e).pause, c, spinner, palette.ink(e.effectiveForeground, "text")) }
+        guard let frame = search.icon else { return 0 }
         let icons = LoomSearchFieldIcons(tint: palette.ink(e.style.tint), gray: palette.colors["grayIcon"], placeholder: palette.ink(nil, "secondary"),
                                          themeImage: searchImage, recolor: { $0.tinted($1) }, glyph: SearchIcon.glyph)
         if let clear = search.clear(scale: scale) { icon(icons.clear, c, clear) }
+        let shift = SearchSlide.of(e).offset(to: Double(frame.minX), focused: search.model.state == .focus, still: reducesMotion, at: time)
+        if shift != 0 { again(1.0 / 60) }
         c.clipping(CGRect(origin: .zero, size: e.frame.size), Radii()) { inner in
-            icon(icons.search, inner, frame)
+            icon(icons.search, inner, frame.offsetBy(dx: CGFloat(shift), dy: 0))
             guard let prompt = search.prompt else { return }
-            inner.text(block, x: Double(prompt.minX), y: Double(prompt.height - block.size.height) / 2, width: Double(prompt.width), align: .start)
+            inner.text(block, x: Double(prompt.minX) + shift, y: Double(prompt.height - block.size.height) / 2, width: Double(prompt.width), align: .start)
         }
+        return shift
     }
 
     func icon(_ icon: SearchIcon, _ c: Canvas, _ frame: CGRect) {

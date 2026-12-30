@@ -2465,7 +2465,11 @@ public final class Painter {
         let active = field?.element === e ? field : nil
         let drop = (textDrag?.target ?? fieldDrop).flatMap { $0.field.element === e ? $0 : nil }
         let layout = FieldLayout(e, type, field: active ?? (e.kind == .searchField ? nil : drop?.field), texts: texts)
-        if let search = layout.search { self.search(e, search, layout.block, c) }
+        var c = c
+        if let search = layout.search {
+            let shift = self.search(e, search, layout.block, c)
+            c.t = Affine.translation(shift, 0).then(c.t)
+        }
         c.clipping(layout.clip, Radii()) { inner in
             let inFront = active != nil && glass.keyWindow()
             if let edit = active?.edit {
