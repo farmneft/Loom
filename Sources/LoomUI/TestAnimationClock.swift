@@ -1,4 +1,7 @@
 #if DEBUG || LOOM_TEST_CLOCK
+import Metal
+import QuartzCore
+
 @MainActor public final class LoomTestAnimationClock {
     private weak var view: LoomView?
     public let framesPerSecond: Int
