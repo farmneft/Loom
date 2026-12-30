@@ -3637,6 +3637,7 @@ mod tests {
             direction: -1.,
             translation: 0.,
             time: 0.,
+            sampled: 0.,
         };
         assert!(page.track_row(start, &session, &mut Measure, false, true).unwrap().0);
         let (row, layout) = page.row_flights[0].controls();
