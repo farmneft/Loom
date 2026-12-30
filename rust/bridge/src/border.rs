@@ -9356,10 +9356,6 @@ control_calls! {
     fn loom_segment_turn(target:crate::page::SegmentTarget,x:f64,y:f64,shift:bool) -> u8 = 0, crate::page::turn_segments(target,x,y,shift).unwrap_or(0);
 }
 
-control_calls! {
-    fn loom_reveal_probe(event:scroll::RevealInput) -> scroll::RevealDecision = Default::default(), scroll::probe_reveal(event);
-    fn loom_reveal_turn(event:scroll::RevealInput,present:bool,rtl:bool,same:bool,active:bool,open:bool) -> scroll::RevealDecision = Default::default(), scroll::reveal_turn(event,present,rtl,same,active,open);
-}
 
 use crate::glass::wave;
 
