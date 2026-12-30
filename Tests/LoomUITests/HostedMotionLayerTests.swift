@@ -27,7 +27,7 @@ private final class PlainLayer: LoomHostedLayer {
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 }
 
-final class HostedMotionLayerTests: XCTestCase {
+final class HostedMotionLayerTests: LoomUITestCase {
     private let source = """
     state big = false
     state shown = true

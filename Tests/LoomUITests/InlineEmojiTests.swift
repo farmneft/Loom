@@ -56,7 +56,7 @@ private final class MediaSource: LoomImageSource {
     }
 }
 
-final class InlineEmojiTests: XCTestCase {
+final class InlineEmojiTests: LoomUITestCase {
     func render(_ source: String, images: LoomImageSource) throws -> (LoomView, NSWindow) {
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 200), images: images, rendersInitially: false)

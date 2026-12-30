@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ParticleColorOverLifeTests: XCTestCase {
+final class ParticleColorOverLifeTests: LoomUITestCase {
     private func emitter(_ particles: String, state: String = "", height: Int = 100) throws -> (LoomLayerHost, CAEmitterLayer) {
         let doc = try Document(data: LoomCompiler.compile("""
         \(state)

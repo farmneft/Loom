@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ImageSourceCrossfadeTests: XCTestCase {
+final class ImageSourceCrossfadeTests: LoomUITestCase {
     private func layer(_ view: LoomView, _ id: String) -> CALayer? {
         var found: CALayer?
         view.runtime.root.forEachDescendant { element in

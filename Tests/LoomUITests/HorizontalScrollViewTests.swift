@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class HorizontalScrollViewTests: XCTestCase {
+final class HorizontalScrollViewTests: LoomUITestCase {
     static func source(count: Int, reveal: String = "", center: Bool = false) -> String {
         """
         state count = \(count)

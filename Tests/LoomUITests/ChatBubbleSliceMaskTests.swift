@@ -4,7 +4,7 @@ import LoomCompiler
 import LoomCore
 @testable import LoomUI
 
-final class ChatBubbleSliceMaskTests: XCTestCase {
+final class ChatBubbleSliceMaskTests: LoomUITestCase {
     private final class ScaleWindow: NSWindow {
         var scale: CGFloat = 1
         override var backingScaleFactor: CGFloat { scale }

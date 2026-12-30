@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class VectorTests: XCTestCase {
+final class VectorTests: LoomUITestCase {
     func render(_ source: String, theme: LoomTheme = .light, size: CGSize = CGSize(width: 300, height: 300)) throws -> (LoomView, NSWindow) {
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
         let view = LoomView(document: doc, theme: theme, frame: NSRect(origin: .zero, size: size))

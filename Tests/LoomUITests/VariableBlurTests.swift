@@ -120,7 +120,7 @@ final class GlassAncestorPressTests: XCTestCase {
     }
 }
 
-final class BounceScaleTests: XCTestCase {
+final class BounceScaleTests: LoomUITestCase {
     func testBounceStartsAtTheGivenScale() throws {
         let view = try loomView("""
         state on = false

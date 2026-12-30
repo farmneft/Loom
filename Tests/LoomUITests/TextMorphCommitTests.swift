@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class TextMorphCommitTests: XCTestCase {
+final class TextMorphCommitTests: LoomUITestCase {
     func testTimeoutFinishesTheMorphInTheNextFrame() throws {
         let view = try rendered("""
         state t = "Alpha beta"

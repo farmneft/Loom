@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ImageNamesTests: XCTestCase {
+final class ImageNamesTests: LoomUITestCase {
     private var published: [String: CGImage] = [:]
     private var watched: [String] = []
 

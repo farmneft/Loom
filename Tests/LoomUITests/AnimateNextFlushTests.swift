@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class AnimateNextFlushTests: XCTestCase {
+final class AnimateNextFlushTests: LoomUITestCase {
     private func make() throws -> LoomView {
         let view = try loomView(#"""
         state first = 40

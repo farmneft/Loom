@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class TextCacheLRUTests: XCTestCase {
+final class TextCacheLRUTests: LoomUITestCase {
     func key(_ text: String, size: CGFloat = 13, weight: String? = nil) -> TextKey {
         TextKey(text: text, font: FontSpec(size: size, weight: weight), lineLimit: 0, align: .start, strike: false, underline: false)
     }

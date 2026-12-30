@@ -4,7 +4,7 @@ import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
 
-final class InterfaceScaleTests: XCTestCase {
+final class InterfaceScaleTests: LoomUITestCase {
     func testLogicalViewportAndDevicePixels() {
         for backing: CGFloat in [1, 2] {
             for percent in stride(from: 50, through: 200, by: 5) {

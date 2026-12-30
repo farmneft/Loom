@@ -6,6 +6,11 @@ import XCTest
 @testable import LoomUI
 
 final class HostTextTests: HostTextTestCase {
+    override func setUp() {
+        super.setUp()
+        askForMotion()
+    }
+
     func testPreparedParagraphKeepsLegacyLineSpacingAndAlignment() {
         let finished = expectation(description: "Prepare wrapped labels off main")
         DispatchQueue.global().async {

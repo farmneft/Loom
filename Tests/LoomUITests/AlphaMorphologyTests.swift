@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class AlphaMorphologyTests: XCTestCase {
+final class AlphaMorphologyTests: LoomUITestCase {
     func testRoundTripLimitsAndIndependentBlur() throws {
         let view = try loomView("""
         state radius = -9000

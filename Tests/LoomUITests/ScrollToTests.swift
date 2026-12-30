@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
-final class ScrollToTests: XCTestCase {
+final class ScrollToTests: LoomUITestCase {
 
     let chat = """
     import scroll

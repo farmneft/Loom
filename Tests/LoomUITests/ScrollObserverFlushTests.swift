@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ScrollObserverFlushTests: XCTestCase {
+final class ScrollObserverFlushTests: LoomUITestCase {
     private func make(coalesces: Bool) throws -> LoomView {
         let view = try loomView(#"""
         state ids = range(0, 200)

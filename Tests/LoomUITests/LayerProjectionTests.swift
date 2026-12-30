@@ -4,7 +4,7 @@ import LoomCore
 import XCTest
 @testable import LoomUI
 
-final class LayerProjectionTests: XCTestCase {
+final class LayerProjectionTests: LoomUITestCase {
     private func makeView() throws -> LoomView {
         let view = try loomView("Text(\"Hello\")", width: 100, height: 80)
         view.wantsLayer = true

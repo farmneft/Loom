@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class KeyframeTrackTests: XCTestCase {
+final class KeyframeTrackTests: LoomUITestCase {
     func testPairedScaleTracksKeepTheTwoPixelAxesIndependent() throws {
         for (x, y) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] {
             let view = try loomView("""

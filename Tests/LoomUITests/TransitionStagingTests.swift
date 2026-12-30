@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class TransitionStagingTests: XCTestCase {
+final class TransitionStagingTests: LoomUITestCase {
     private func make(_ body: String) throws -> LoomView {
         let view = try loomView(body, width: 400, height: 200)
         view.trust = .app

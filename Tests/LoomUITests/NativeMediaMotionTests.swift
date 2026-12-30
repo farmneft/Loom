@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class NativeMediaMotionTests: XCTestCase {
+final class NativeMediaMotionTests: LoomUITestCase {
     private var made: [String: EmptyControl] = [:]
 
     private func items(_ keys: [String]) -> Value {

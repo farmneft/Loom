@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCompiler
 @_spi(LoomBench) @testable import LoomUI
 
-final class TestAnimationClockTests: XCTestCase {
+final class TestAnimationClockTests: LoomUITestCase {
     @MainActor func testSubscribersUseExactFrameIntervalsAndStayLocalToTheView() throws {
         let document = try LoomCompiler.compile("Rect().frame(width: 40, height: 40)")
         let a = LoomView(document: document, trust: .app, rendersInitially: false)

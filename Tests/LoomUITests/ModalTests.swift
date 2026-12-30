@@ -10,7 +10,7 @@ func waitForModal(_ condition: () -> Bool, timeout: Double = 5, file: StaticStri
     XCTAssertTrue(condition(), file: file, line: line)
 }
 
-final class ModalTests: XCTestCase {
+final class ModalTests: LoomUITestCase {
     func window() -> NSWindow {
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
         window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
