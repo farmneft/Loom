@@ -357,6 +357,14 @@ mod hosted {
     pub(super) fn call(request: &Value, input: &[u8]) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
+            // The tests beside one screen or in a folder, for a program that hosts them.
+            "test" => {
+                let mut env = environment(request)?;
+                env.invoke = request.contains("invoke").then(|| request.field("invoke").clone());
+                let path = Path::new(field(request, "path")?);
+                loom_tools::runner::run(path, &env, request.string("filter"), request.string("scenario"))
+                    .map(|report| report.json())
+            }
             "graph" => {
                 let report = loom_tools::runner::graph::hosted(
                     field(request, "query")?,
@@ -540,6 +548,33 @@ mod hosted {
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].string("id"), Some("card@default"));
         assert_eq!(snapshots[0].string("scenario"), Some("default"));
+    }
+
+    #[test]
+    fn test_runs_a_hosted_folder_after_the_invoke_handler() {
+        let folder = super::support::Folder::new();
+        let file = folder.join("card.loom");
+        std::fs::write(&file, "state point = \"\"\non invoke(context) { point = context.point }\nText(point).id(\"point\")\n").unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"the context arrives\" {\n    expect(element(\"point\").text == \"settings\")\n}\n",
+        )
+        .unwrap();
+        let run = |context: Option<Value>| {
+            let mut request = loom_compiler::Record::empty();
+            request.set("operation", Value::string("test"));
+            request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+            request.set("trust", Value::string("user"));
+            if let Some(context) = context {
+                request.set("invoke", context);
+            }
+            let request = Value::Record(request);
+            loom_compiler::json::parse(&call(&request, encode(&request).as_bytes()).unwrap()).unwrap()
+        };
+        let report = run(Some(object([("point", Value::string("settings"))])));
+        assert_eq!(report.field("failed"), &Value::Int(0));
+        assert_eq!(report.field("passed"), &Value::Int(1));
+        assert_eq!(run(None).field("failed"), &Value::Int(1));
     }
 
     #[test]
