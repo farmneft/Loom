@@ -44,6 +44,7 @@ mod offscreen;
 mod scene_keys;
 mod swipes;
 pub(crate) mod selection;
+mod text_menu;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
