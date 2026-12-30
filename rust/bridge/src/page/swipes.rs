@@ -294,6 +294,52 @@ pub(super) fn give_icons(live: &mut super::LivePage, icons: &[Input<'_>]) -> Opt
     Some(())
 }
 
+/// The row events of a host that scrolls its lists itself, sent the way a press is: the wheel,
+/// closing the rows and the host's icons. The answer is what the wheel was taken for and the rows
+/// as they are then, so the host asks nothing after it.
+pub(super) fn input(live: &mut super::LivePage, event: &[Input<'_>], now: f64) -> Option<Vec<u8>> {
+    let mut taken = 0;
+    match *event {
+        [Input::Int(26), ref wheel_event @ .., scroll, distance] => {
+            let slide = super::interaction::slide(scroll, distance)?;
+            taken = wheel(&mut live.page, wheel_event, slide)?;
+            if taken & 2 != 0 {
+                step_rows(live, now)?;
+            }
+        }
+        [Input::Int(27), Input::Bool(animated), Input::Bool(drops)] => close_rows(live, now, animated, drops)?,
+        [Input::Int(28), Input::List(icons)] => give_icons(live, icons)?,
+        _ => return None,
+    }
+    let mut w = Writer(Vec::new());
+    w.byte(taken)?;
+    write_rows(&mut w, &mut live.page)?;
+    Some(w.0)
+}
+
+/// The open row, its buttons that wait for the host's icons, and the way of the rows that the host plays.
+pub(super) fn write_rows(w: &mut Writer, page: &mut Page<'_>) -> Option<()> {
+    if let Some((row, name)) = page.open_row() {
+        w.byte(1 | u8::from(row.is_active) << 1 | u8::from(row.is_open) << 2 | u8::from(row.is_tracked) << 3 | u8::from(row.clicks) << 4 | u8::from(row.has_edge) << 5)?;
+        w.string(&name)?;
+    } else {
+        w.byte(0)?;
+    }
+    let buttons = page.buttons_without_icons();
+    w.count(buttons.len())?;
+    for button in buttons {
+        w.string(&button.id)?;
+        w.floats(&button.color)?;
+        w.floats(&[button.icon_side])?;
+    }
+    let rows = page.settling_rows();
+    w.count(rows.len())?;
+    if !rows.is_empty() {
+        write_settles(w, page.snapshot().ok()?, rows)?;
+    }
+    Some(())
+}
+
 pub(super) fn step_rows(live: &mut super::LivePage, now: f64) -> Option<()> {
     let steps = live.page.take_row_steps();
     let inputs: Vec<_> = steps.into_iter().map(|step| TimedInput { time: now, event: Control::StepRow(step) }).collect();
@@ -317,7 +363,7 @@ fn step(live: &mut super::LivePage, now: f64, inputs: &[TimedInput<'_>]) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::{queries::query, stage::{Reply, Stage}};
+    use super::super::stage::{Reply, Stage};
     use loom_runtime::session::Input::*;
 
     const PAGE: &str = r##"
@@ -330,23 +376,95 @@ mod tests {
     const CHANGED: i64 = 4;
     const ENDED: i64 = 8;
 
-    struct Row(Stage);
+    /// The test's host: the page, and what its last answer told about the swiped rows.
+    struct Row(Stage, Told);
+
+    #[derive(Default)]
+    struct Told {
+        rows: u8,
+        buttons: usize,
+        settles: Vec<u8>,
+    }
+
+    impl Told {
+        fn read(tail: &[u8]) -> Self {
+            let mut reply = Reply(tail);
+            let rows = reply.byte();
+            if rows != 0 {
+                let name = reply.count();
+                reply.0.split_off(..name).unwrap();
+            }
+            let buttons = reply.count();
+            for _ in 0..buttons {
+                let name = reply.count();
+                reply.0.split_off(..name + 40).unwrap();
+            }
+            Self { rows, buttons, settles: reply.0.to_vec() }
+        }
+    }
 
     impl Row {
         fn open() -> Self {
-            Self(Stage::ready(PAGE))
+            Self::new(PAGE)
+        }
+
+        fn new(page: &str) -> Self {
+            Self(Stage::ready(page), Told::default())
+        }
+
+        /// One event, sent the way a press is: the flags of the answer, what the page emitted and its tail.
+        fn input(&mut self, event: &[loom_runtime::session::Input<'_>]) -> (u8, Vec<String>, Vec<u8>) {
+            let data = self.0.ask(&[Text("pointer"), List(event), Double(0.), Double(0.), Int(0), Double(self.0.time), Bool(false), Double(0.), Double(0.)]);
+            let mut reply = Reply(&data);
+            let emitted = reply.emitted();
+            reply.byte();
+            let flags = reply.byte();
+            let cursor = reply.count();
+            reply.0.split_off(..cursor).unwrap();
+            reply.number();
+            (flags, emitted, reply.0.to_vec())
+        }
+
+        fn rows_input(&mut self, event: &[loom_runtime::session::Input<'_>]) -> (u8, Vec<String>) {
+            let (_, emitted, tail) = self.input(event);
+            // The click of an armed row is told once.
+            let clicked = self.1.rows & 16;
+            self.1 = Told::read(&tail[1..]);
+            self.1.rows |= clicked;
+            (tail[0], emitted)
+        }
+
+        fn wheel_at(&mut self, y: f64, dx: f64, dy: f64, phase: i64, momentum: i64, sampled: f64) -> (u8, Vec<String>) {
+            self.rows_input(&[Int(26), Double(100.), Double(y), Double(dx), Double(dy), Int(phase), Int(momentum), Bool(false), Bool(true), Bool(false), Bool(false), Double(sampled), Null, Double(0.)])
         }
 
         fn wheel(&mut self, dx: f64, dy: f64, phase: i64, momentum: i64) -> (u8, Vec<String>) {
             self.0.time += 0.016;
-            let [x, y] = [100., 31.].map(Double);
-            let flags = query(self.0.id, &[Text("rowWheel"), x, y, Double(dx), Double(dy), Int(phase), Int(momentum), Bool(false), Bool(true), Bool(false), Bool(false), Double(self.0.time), Null, Double(0.)]).unwrap()[0];
-            let emitted = if flags & 2 != 0 { Reply(&self.0.ask(&[Text("stepRows"), Double(self.0.time)])).emitted() } else { Vec::new() };
-            (flags, emitted)
+            self.wheel_at(31., dx, dy, phase, momentum, self.0.time)
+        }
+
+        fn close(&mut self, animated: bool, drops: bool) -> Vec<String> {
+            self.rows_input(&[Int(27), Bool(animated), Bool(drops)]).1
+        }
+
+        /// A picture as the Mac takes it, and the rows that its motion record tells.
+        fn draw(&mut self, time: f64) {
+            self.0.time = time;
+            let mut surface = self.0.surface();
+            surface[5] = Int(16 | if self.0.reduces_motion { 4 } else { 0 });
+            self.0.ask(&[Text("render"), List(&surface), List(&[])]);
+            let answer = crate::page::motion(self.0.id);
+            let bytes = crate::find::<Vec<u8>>(answer.id).unwrap().to_vec();
+            assert!(crate::free(answer.id));
+            let mut reply = Reply(&bytes[17..]);
+            if reply.0.len() >= 8 && reply.count() == u32::MAX as usize - 3 {
+                let length = reply.count();
+                self.1 = Told::read(&reply.0[..length]);
+            }
         }
 
         fn shown(&self) -> u8 {
-            query(self.0.id, &[Text("openRow")]).unwrap()[0]
+            self.1.rows
         }
 
         fn swipe(&mut self, distance: f64) -> Vec<String> {
@@ -368,10 +486,7 @@ mod tests {
             for (at, (dx, phase)) in [(0., BEGAN), (-10., CHANGED), (-20., CHANGED), (-20., CHANGED), (0., ENDED)].into_iter().enumerate() {
                 row.0.time += 0.3;
                 let sampled = 100. + at as f64 * step;
-                let flags = query(row.0.id, &[Text("rowWheel"), Double(100.), Double(31.), Double(dx), Double(0.), Int(phase), Int(0), Bool(false), Bool(true), Bool(false), Bool(false), Double(sampled), Null, Double(0.)]).unwrap()[0];
-                if flags & 2 != 0 {
-                    emitted.extend(Reply(&row.0.ask(&[Text("stepRows"), Double(row.0.time)])).emitted());
-                }
+                emitted.extend(row.wheel_at(31., dx, 0., phase, 0, sampled).1);
             }
             assert!(emitted.is_empty(), "{emitted:?}");
             assert_eq!(row.shown() & 4, open, "{step}");
@@ -380,13 +495,13 @@ mod tests {
 
     #[test]
     fn closing_the_rows_cancels_a_drag_of_the_apps_own() {
-        let mut row = Row(Stage::ready(&PAGE.replace(r#".reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "pin", "title": "Pin"], ["id": "archive", "title": "Archive", "fill": true]]) { emit("reveal", action) }"#, r#".onSwipeDrag(trailing: true) { emit("drag", phase) }"#)));
+        let mut row = Row::new(&PAGE.replace(r#".reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "pin", "title": "Pin"], ["id": "archive", "title": "Archive", "fill": true]]) { emit("reveal", action) }"#, r#".onSwipeDrag(trailing: true) { emit("drag", phase) }"#));
         row.wheel(0., 0., BEGAN, 0);
         row.wheel(-20., 0., CHANGED, 0);
         assert_eq!(row.wheel(-20., 0., CHANGED, 0).1, ["drag changed"]);
         assert_eq!(row.shown(), 0);
         row.0.time += 0.016;
-        assert_eq!(Reply(&row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)])).emitted(), ["drag cancelled"]);
+        assert_eq!(row.close(true, false), ["drag cancelled"]);
     }
 
     #[test]
@@ -419,15 +534,12 @@ mod tests {
         let two = PAGE.replace("ZStack(alignment: .topLeading) {", "ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 0) {")
             .replace(r#".id("row")"#, r#".id("row")
             Rect().fill(.card).frame(width: 200, height: 62).reveal(trailing: [["id": "pin"]]) { emit("reveal", action) } }"#);
-        let mut row = Row(Stage::ready(&two));
+        let mut row = Row::new(&two);
         let rows = |row: &Row| row.0.page(|live| live.page.swiped_rows().iter().map(|r| r.motion.body().target).collect::<Vec<_>>());
         let swipe = |row: &mut Row, y: f64, step: f64| {
             for (dx, phase) in [(0., BEGAN), (step, CHANGED), (step, CHANGED), (step, CHANGED), (0., ENDED)] {
                 row.0.time += 0.05;
-                let flags = query(row.0.id, &[Text("rowWheel"), Double(100.), Double(y), Double(dx), Double(0.), Int(phase), Int(0), Bool(false), Bool(true), Bool(false), Bool(false), Double(row.0.time), Null, Double(0.)]).unwrap()[0];
-                if flags & 2 != 0 {
-                    row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
-                }
+                row.wheel_at(y, dx, 0., phase, 0, row.0.time);
             }
         };
         swipe(&mut row, 31., -36.);
@@ -438,15 +550,14 @@ mod tests {
         assert_eq!(targets.len(), 2, "the open row closes with its way instead of being dropped: {targets:?}");
         assert_eq!(targets.iter().filter(|&&target| target == 0.).count(), 1, "{targets:?}");
         row.0.time += 5.;
-        row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
-        row.0.draw(row.0.time, &[]);
+        row.draw(row.0.time);
         assert_eq!(rows(&row).len(), 1);
     }
 
     #[test]
     fn an_open_row_says_whether_it_starts_swipes_at_its_sides_only() {
         for (page, edged) in [(PAGE.to_owned(), 0), (PAGE.replace("]) { emit", "], edge: 150) { emit"), 32)] {
-            let mut row = Row(Stage::ready(&page));
+            let mut row = Row::new(&page);
             row.swipe(-130.);
             assert_eq!(row.shown() & 39, 1 | 2 | 4 | edged);
         }
@@ -508,11 +619,13 @@ mod tests {
         let mut row = Row::open();
         row.swipe(-130.);
         row.0.time += 2.;
-        row.0.draw(row.0.time, &[]);
-        let on = |x, y| query(row.0.id, &[Text("onOpenRow"), Double(x), Double(y), Null, Double(0.)]).unwrap()[0];
-        assert_eq!([on(110., 31.), on(110., 150.)], [1, 0]);
-        let emitted: Vec<_> = [row.0.press([110., 31.]), row.0.release([110., 31.])].concat();
-        assert_eq!(emitted, ["reveal pin"]);
+        row.draw(row.0.time);
+        let press = |row: &mut Row, y| row.input(&[Int(29), Double(110.), Double(y), Int(1), Null, Double(0.)]).0;
+        // While a field has the keyboard, only a press on the open row is the page's, and the field keeps it.
+        assert_eq!(press(&mut row, 150.) & 5, 0);
+        assert_eq!(row.shown() & 4, 4);
+        assert_eq!(press(&mut row, 31.) & 5, 4);
+        assert_eq!(row.0.release([110., 31.]), ["reveal pin"]);
     }
 
     #[test]
@@ -538,7 +651,7 @@ mod tests {
         for path in [0, 5, 20, 21] {
             assert!(tracks.contains(&path), "{path} {tracks:?}");
         }
-        row.0.ask(&[Text("stepRows"), Double(due + 0.01)]);
+        row.draw(due + 0.01);
         assert!(crate::mac_display::painted_tracks(row.0.id).is_empty());
         assert_eq!(row.shown() & 15, 1 | 2 | 4);
     }
@@ -558,14 +671,15 @@ mod tests {
 
     #[test]
     fn a_live_view_in_the_row_is_told_the_way_the_row_settles() {
-        let mut row = Row(Stage::ready(&PAGE.replace("Rect().fill(.card).frame(width: 200, height: 62)", r#"ZStack { Media("clip").frame(width: 20, height: 20) }.frame(width: 200, height: 62)"#)));
+        let mut row = Row::new(&PAGE.replace("Rect().fill(.card).frame(width: 200, height: 62)", r#"ZStack { Media("clip").frame(width: 20, height: 20) }.frame(width: 200, height: 62)"#));
         row.0.page(|live| {
             live.surface.renders_frames = false;
             live.page.set_exits(loom_runtime::display::Exits::Hosted);
         });
         crate::page::motion_tests::hosted(row.0.id);
         row.swipe(-60.);
-        let bytes = query(row.0.id, &[Text("rowSettles")]).unwrap();
+        let (rows, bytes) = row.1.settles.split_at(4);
+        assert_eq!(rows, 1_u32.to_le_bytes());
         let number = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
         let count = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
         let media = u32::from_le_bytes(bytes[20 + 8 * count..24 + 8 * count].try_into().unwrap());
@@ -578,11 +692,10 @@ mod tests {
     fn the_host_icons_take_the_place_of_the_named_ones() {
         let mut row = Row::open();
         row.swipe(-130.);
-        let asked = |row: &Row| !query(row.0.id, &[Text("rowButtons")]).unwrap().is_empty();
-        assert!(asked(&row));
-        row.0.ask(&[Text("rowIcons"), List(&[List(&[Text("swipe:1:pin"), Double(40.), Double(40.), Double(0.), Bool(false)]), Null])]);
-        assert!(!asked(&row));
-        row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
+        assert_eq!(row.1.buttons, 2);
+        row.rows_input(&[Int(28), List(&[List(&[Text("swipe:1:pin"), Double(40.), Double(40.), Double(0.), Bool(false)]), Null])]);
+        assert_eq!(row.1.buttons, 0);
+        row.draw(row.0.time);
         assert!(crate::mac_display::painted_names(row.0.id).contains(&(10, "swipe:1:pin".to_owned())));
     }
 
@@ -595,8 +708,7 @@ mod tests {
         });
         crate::page::motion_tests::hosted(row.0.id);
         row.swipe(-130.);
-        row.0.ask(&[Text("stepRows"), Double(row.0.time + 3.)]);
-        row.0.time += 3.;
+        row.draw(row.0.time + 3.);
         assert!(crate::mac_display::painted_tracks(row.0.id).is_empty());
         row.0.press([110., 31.]);
         row.0.page(|live| {
@@ -604,7 +716,7 @@ mod tests {
             live.page.set_exits(loom_runtime::display::Exits::Hosted);
         });
         crate::page::motion_tests::hosted(row.0.id);
-        row.0.ask(&[Text("stepRows"), Double(row.0.time)]);
+        row.draw(row.0.time);
         assert_eq!(crate::mac_display::painted_tracks(row.0.id), [0]);
     }
 
@@ -612,9 +724,9 @@ mod tests {
     fn closing_from_the_host_ends_the_row() {
         let mut row = Row::open();
         row.swipe(-130.);
-        row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(true), Bool(false)]);
+        row.close(true, false);
         assert_eq!(row.shown() & 7, 1 | 2);
-        row.0.ask(&[Text("closeRows"), Double(row.0.time), Bool(false), Bool(true)]);
+        row.close(false, true);
         assert_eq!(row.shown(), 0);
     }
 }

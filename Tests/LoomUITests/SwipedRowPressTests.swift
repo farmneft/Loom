@@ -138,7 +138,6 @@ final class SwipedRowPressTests: RustPageTestCase {
             let typing = window.firstResponder
             openFirstRow(view)
             XCTAssertTrue(window.firstResponder === typing, "the swipe leaves the field its focus")
-            XCTAssertEqual(view.rustPage?.liesOnOpenRow(CGPoint(x: 362, y: 61)), true, "the button is on the open row")
             XCTAssertTrue(try click(hand, 362, 61), "the page takes the press")
             XCTAssertEqual(emitted.actions, ["delete"])
             XCTAssertTrue(window.firstResponder === typing, "the field keeps the focus")

@@ -902,11 +902,14 @@ impl PageLayout {
         std::mem::replace(&mut self.drew_swipe, !self.row_flights.is_empty()) && self.row_flights.is_empty()
     }
 
-    pub(crate) fn tick_rows(&mut self, now: f64) {
+    /// Moves the swiped rows on to `now`, and says whether one of them closed and left.
+    pub(crate) fn tick_rows(&mut self, now: f64) -> bool {
+        let rows = self.row_flights.len();
         self.row_flights.retain_mut(|r| {
             r.row.tick(now);
             r.row.run.motion.state() != SwipeState::Closed
         });
+        rows != self.row_flights.len()
     }
 
     pub(super) fn row_flight(&self, e: u32) -> Option<&RowFlight> {
