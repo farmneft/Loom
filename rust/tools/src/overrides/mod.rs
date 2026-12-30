@@ -1,16 +1,12 @@
-//! The screen resolver of the tools over the folder of changed screens (`loom_compiler::changes`).
+//! The screen resolver and the folder of changed screens (`loom_compiler::opening`), and what only the
+//! tools use of them.
 //!
-//! * `resolver`: skins, the user's components, `.loomb` refusal and the other checks of `ScreenResolver`.
-//! * `checks`: the libraries and contract checks of a compiled override.
 //! * `reconciler`: a change that follows its screen, with the compiler for the checks.
 
-pub mod checks;
-pub mod compile_cache;
-pub mod loom_compiler_host;
-pub mod module_catalog;
-pub mod module_overrides;
 pub mod reconciler;
-pub mod resolver;
 pub mod watcher_policy;
 
 pub use loom_compiler::changes::*;
+pub use loom_compiler::opening::{
+    checks, compile_cache, loom_compiler_host, module_catalog, module_overrides, resolver,
+};

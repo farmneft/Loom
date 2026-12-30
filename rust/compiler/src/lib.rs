@@ -14,6 +14,7 @@ pub mod json;
 pub mod language;
 mod limits;
 mod number;
+pub mod opening;
 mod ops;
 mod prune;
 mod record;

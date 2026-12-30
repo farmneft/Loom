@@ -5,7 +5,7 @@
 //! may call back into the catalog. Answers computed from an older generation are not kept.
 
 use super::decoders::is_valid_screen_id;
-use crate::live::paths::resolved_file;
+use super::paths::resolved_file;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -47,10 +47,7 @@ static LOCKED_SCREEN: Mutex<Option<LockedScreen>> = Mutex::new(None);
 
 /// `LoomSourceCatalog.lockedScreen`.
 pub fn locked_screen() -> Option<LockedScreen> {
-    LOCKED_SCREEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    LOCKED_SCREEN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn set_locked_screen(next: Option<LockedScreen>) {
@@ -94,18 +91,10 @@ impl SourceCatalog {
     pub fn update(&self, next: BTreeMap<String, PathBuf>, validate: Option<Validate>) {
         let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
         let mut ambiguous: BTreeSet<String> = BTreeSet::new();
-        let folders: BTreeSet<PathBuf> = next
-            .values()
-            .map(|path| standardized(&directory_of(path)))
-            .collect();
+        let folders: BTreeSet<PathBuf> = next.values().map(|path| standardized(&directory_of(path))).collect();
         for folder in folders {
             let mut names: Vec<String> = fs::read_dir(&folder)
-                .map(|entries| {
-                    entries
-                        .flatten()
-                        .filter_map(|entry| entry.file_name().into_string().ok())
-                        .collect()
-                })
+                .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect())
                 .unwrap_or_default();
             names.sort();
             for name in names {
@@ -157,11 +146,7 @@ impl SourceCatalog {
 
     pub fn path_of(&self, id: &str) -> Option<PathBuf> {
         let state = self.lock();
-        state
-            .screens
-            .get(id)
-            .or_else(|| state.modules.get(id))
-            .cloned()
+        state.screens.get(id).or_else(|| state.modules.get(id)).cloned()
     }
 
     pub fn validate(&self) -> Option<Validate> {
@@ -170,20 +155,14 @@ impl SourceCatalog {
 
     pub fn source_of(&self, id: &str) -> Option<ServedSource> {
         let file = resolved_file(&self.path_of(id)?);
-        let info = fs::metadata(&file)
-            .ok()
-            .filter(|info| info.is_file() && info.len() <= SOURCE_BYTES)?;
+        let info = fs::metadata(&file).ok().filter(|info| info.is_file() && info.len() <= SOURCE_BYTES)?;
         let _ = info;
         let data = fs::read(&file).ok()?;
         if let Some(validate) = self.validate() {
             validate(&file, &data).ok()?;
         }
         let text = String::from_utf8(data).ok()?;
-        Some(ServedSource {
-            id: id.to_owned(),
-            text,
-            path: file,
-        })
+        Some(ServedSource { id: id.to_owned(), text, path: file })
     }
 
     pub fn direct_imports(&self, id: &str) -> Vec<String> {
@@ -197,17 +176,13 @@ impl SourceCatalog {
         }
         let Some(served) = self.source_of(id) else {
             let mut state = self.lock();
-            if state.version == started
-                && (state.screens.contains_key(id) || state.modules.contains_key(id))
-            {
+            if state.version == started && (state.screens.contains_key(id) || state.modules.contains_key(id)) {
                 state.unread.insert(id.to_owned());
             }
             return Vec::new();
         };
-        let known: Vec<String> = local_imports(&served.text)
-            .into_iter()
-            .filter(|found| self.is_module(found))
-            .collect();
+        let known: Vec<String> =
+            local_imports(&served.text).into_iter().filter(|found| self.is_module(found)).collect();
         let mut state = self.lock();
         if state.version == started {
             state.imports.insert(id.to_owned(), known.clone());
@@ -282,10 +257,8 @@ impl SourceCatalog {
         for (id, screens) in &table {
             for screen in screens {
                 if locked.as_ref().is_some_and(|locked| locked(screen)) {
-                    reasons.insert(
-                        id.clone(),
-                        format!("{id} is part of {screen}, a locked screen, and can't be changed"),
-                    );
+                    reasons
+                        .insert(id.clone(), format!("{id} is part of {screen}, a locked screen, and can't be changed"));
                     break;
                 }
                 if !sensitive.contains_key(screen) {
@@ -293,17 +266,12 @@ impl SourceCatalog {
                     if served.is_none() {
                         missing.insert(screen.clone());
                     }
-                    sensitive.insert(
-                        screen.clone(),
-                        served.is_some_and(|served| is_sensitive(&served.text)),
-                    );
+                    sensitive.insert(screen.clone(), served.is_some_and(|served| is_sensitive(&served.text)));
                 }
                 if sensitive[screen] {
                     reasons.insert(
                         id.clone(),
-                        format!(
-                            "{id} is part of {screen}, a sensitive screen, and can't be changed"
-                        ),
+                        format!("{id} is part of {screen}, a sensitive screen, and can't be changed"),
                     );
                     break;
                 }
@@ -332,12 +300,7 @@ impl SourceCatalog {
         }
         screens
             .iter()
-            .filter(|screen| {
-                catalog
-                    .closure(screen)
-                    .iter()
-                    .any(|module| modules.contains(module))
-            })
+            .filter(|screen| catalog.closure(screen).iter().any(|module| modules.contains(module)))
             .cloned()
             .collect()
     }
@@ -356,8 +319,7 @@ fn lines_starting_with(source: &str, first: u8) -> Vec<&str> {
             continue;
         }
         out.extend(
-            line.split(|c: char| matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}'))
-                .filter(|part| !part.is_empty()),
+            line.split(|c: char| matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}')).filter(|part| !part.is_empty()),
         );
     }
     out
@@ -365,18 +327,12 @@ fn lines_starting_with(source: &str, first: u8) -> Vec<&str> {
 
 /// `CharacterSet.whitespaces` as CoreFoundation has it: tab, the space separators and U+200B.
 fn is_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200B}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    )
+    matches!(c, '\t' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200B}' | '\u{202F}' | '\u{205F}' | '\u{3000}')
 }
 
 /// Whether the text after a matched prefix continues the prefix's last character (a mark or joiner).
 fn extends(rest: &str) -> bool {
-    rest.chars()
-        .next()
-        .is_some_and(|c| loom_compiler::is_mark(c) || matches!(c, '\u{200C}' | '\u{200D}'))
+    rest.chars().next().is_some_and(|c| crate::is_mark(c) || matches!(c, '\u{200C}' | '\u{200D}'))
 }
 
 fn has_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
@@ -413,8 +369,7 @@ pub fn local_imports(source: &str) -> Vec<String> {
 pub fn is_sensitive(source: &str) -> bool {
     lines_starting_with(source, b'm').into_iter().any(|line| {
         let compact: String = line.replace(' ', "");
-        has_prefix(&compact, "metasensitive=").is_some()
-            && has_prefix(&compact, "metasensitive=false").is_none()
+        has_prefix(&compact, "metasensitive=").is_some() && has_prefix(&compact, "metasensitive=false").is_none()
     })
 }
 

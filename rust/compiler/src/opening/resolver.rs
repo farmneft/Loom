@@ -5,7 +5,7 @@
 //! Left out: the file watcher and the app's skin loader (a `Skin` is given by `ScreenResolver::active_skin`).
 
 use super::module_overrides::{Compiler, Origin, ScreenResolver};
-use loom_compiler::Trust;
+use crate::Trust;
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
@@ -37,9 +37,7 @@ pub trait PreludeLookup<C: Compiler> {
 }
 
 fn file_name_of(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 impl<C: Compiler> ScreenResolver<C> {
@@ -75,18 +73,11 @@ impl<C: Compiler> ScreenResolver<C> {
 
     /// `Skin.takesOnlyProtectedComponents`
     pub fn takes_only_protected_components(&self, skin: &Skin<C::Doc>, id: &str) -> bool {
-        (skin.is_locked)(id)
-            || (skin.is_protected)(id)
-            || self.locked_screen.as_ref().is_some_and(|locked| locked(id))
+        (skin.is_locked)(id) || (skin.is_protected)(id) || self.locked_screen.as_ref().is_some_and(|locked| locked(id))
     }
 
     /// `skinRefusal`: why a screen takes no skin.
-    pub fn skin_refusal(
-        &self,
-        id: &str,
-        bundled: Option<&C::Doc>,
-        skin: &Skin<C::Doc>,
-    ) -> Option<String> {
+    pub fn skin_refusal(&self, id: &str, bundled: Option<&C::Doc>, skin: &Skin<C::Doc>) -> Option<String> {
         if self.module_lock(id).is_some() {
             return Some(format!("{id} is a locked module and can't be changed"));
         }
@@ -97,9 +88,7 @@ impl<C: Compiler> ScreenResolver<C> {
             return Some(format!("{id} failed in the skin"));
         }
         if self.takes_only_protected_components(skin, id) && skin.protected_prelude.is_none() {
-            return Some(format!(
-                "{id} takes only the protected components of an official skin"
-            ));
+            return Some(format!("{id} takes only the protected components of an official skin"));
         }
         None
     }

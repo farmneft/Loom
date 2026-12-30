@@ -4,7 +4,7 @@
 //! The compiler is an argument: the cache is generic over the document it keeps. One compile per id runs at a
 //! time; another caller for the same id waits and then finds the answer.
 
-use loom_compiler::{ModuleSource, Trust};
+use crate::{ModuleSource, Trust};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -49,11 +49,7 @@ fn same_answer(a: &Answer, b: &Answer) -> bool {
 
 impl Import {
     fn new(path: &str, importer: Option<&str>, modules: Modules) -> Self {
-        Self {
-            path: path.to_owned(),
-            importer: importer.map(str::to_owned),
-            answer: modules(path, importer),
-        }
+        Self { path: path.to_owned(), importer: importer.map(str::to_owned), answer: modules(path, importer) }
     }
 
     fn size(&self) -> usize {
@@ -61,9 +57,7 @@ impl Import {
     }
 
     fn repeats(&self, other: &Import) -> bool {
-        self.path == other.path
-            && self.importer == other.importer
-            && same_answer(&self.answer, &other.answer)
+        self.path == other.path && self.importer == other.importer && same_answer(&self.answer, &other.answer)
     }
 }
 
@@ -81,12 +75,9 @@ struct Entry<D> {
 
 fn has_answers(imports: &Option<Vec<Import>>, modules: Option<Modules>) -> bool {
     match (imports, modules) {
-        (Some(imports), Some(modules)) => imports.iter().all(|import| {
-            same_answer(
-                &modules(&import.path, import.importer.as_deref()),
-                &import.answer,
-            )
-        }),
+        (Some(imports), Some(modules)) => {
+            imports.iter().all(|import| same_answer(&modules(&import.path, import.importer.as_deref()), &import.answer))
+        }
         (imports, modules) => imports.is_none() && modules.is_none(),
     }
 }
