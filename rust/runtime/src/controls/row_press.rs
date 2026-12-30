@@ -84,6 +84,7 @@ pub(super) fn route(
         let inside = local.is_some_and(|p| {
             (0.0..size.width).contains(&p.x) && (0.0..size.height).contains(&p.y)
         });
+        row.run.catch_up(input.time.max(row.run.time));
         let option = local.and_then(|p| hit(layout, &row.run.motion, p));
         let mut close = false;
         let mut deliver = None;
