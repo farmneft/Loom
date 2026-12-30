@@ -31,7 +31,7 @@ env:
 
 jobs:
   app:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 355
     steps:
       - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"

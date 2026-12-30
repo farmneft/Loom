@@ -51,7 +51,7 @@ def build(label):
     log = SHOTS.parent / f"build-{label}.log"
     began = time.time()
     command = ["xcodebuild", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", "Telegram", "-configuration", "Debug",
-               "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", DD, "-skipPackagePluginValidation", "-skipMacroValidation",
+               "-destination", "platform=macOS,arch=x86_64", "-derivedDataPath", DD, "ONLY_ACTIVE_ARCH=YES", "-skipPackagePluginValidation", "-skipMacroValidation",
                "-IgnoreFileSystemDeviceInodeChanges=YES", "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO",
                "COMPILER_INDEX_STORE_ENABLE=NO", "-showBuildTimingSummary", "build"]
     with open(log, "w") as handle:
