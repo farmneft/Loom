@@ -20,9 +20,4 @@ final class InputMotionTests: XCTestCase {
         assertEqual(apply(t, .zero), CGPoint(x: 10, y: 5))
         assertEqual(apply(t, CGPoint(x: 40, y: 20)), CGPoint(x: 30, y: 15))
     }
-
-    func testADigitIsCenteredInItsCellAndRisesIntoPlace() {
-        XCTAssertEqual(LoomCodeDigitMotion(size: CGSize(width: 15, height: 31)).frame, CGRect(x: 13, y: 7, width: 15, height: 31))
-        XCTAssertEqual(LoomCodeDigitMotion.entering(at: 0).rise, 5)
-    }
 }

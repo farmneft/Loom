@@ -7,7 +7,7 @@ final class CodeFieldShotTests: DesktopTextTestCase {
         try PaintStage("state code = \"\(code)\"\nZStack(alignment: .topLeading) { \(body) }", CGSize(width: 140, height: 80))
     }
 
-    private func digit(_ text: String, ink: String = "text", _ pose: LoomCodeDigitMotion.Pose = LoomCodeDigitMotion.entering(at: 1)) -> String {
+    private func digit(_ text: String, ink: String = "text", _ pose: (rise: Double, scale: Double, opacity: Double) = (0, 1, 1)) -> String {
         "Text(\"\(text)\").font(size: 24, weight: .medium).monospaced().color(.\(ink)).offset(x: 13, y: \(7 + pose.rise)).scale(\(pose.scale)).opacity(\(pose.opacity))"
     }
 
@@ -35,7 +35,8 @@ final class CodeFieldShotTests: DesktopTextTestCase {
     func testDigitsGrowAndShrinkAroundTheirOwnMiddle() throws {
         let later = 1.1, moving = try stage("CodeField(count: 2, code: $code)")
         moving.before = { [unowned moving] time in if time > 0 { moving.session.runtime.set("code", .string("7")) } }
-        let leaving = digit("4", LoomCodeDigitMotion.leaving(at: later - 1)), entering = digit("7", LoomCodeDigitMotion.entering(at: later - 1))
+        // The poses 0.1 s after the change, as `code_digit.rs` gives them.
+        let leaving = digit("4", (0, 0.32220324444681336, 0.3153568125725388)), entering = digit("7", (1.576784062862694, 1.0244930882278218, 0.6846431874274612))
         XCTAssertEqual(try moving.shot(0, 1, later), try stage(cell(0, leaving, entering) + cell(1)).shot())
     }
 }
