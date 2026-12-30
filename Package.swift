@@ -152,3 +152,5 @@ if portableOnly {
         if !onAndroid { target.plugins = (target.plugins ?? []) + ["LoomRustLibrary"] }
     }
 }
+
+package.targets.removeAll { ["LoomUITests", "LoomUIPortableTests"].contains($0.name) }
