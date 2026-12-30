@@ -69,10 +69,10 @@ def watch(process, log, label):
         now = time.time()
         if log.stat().st_size != size:
             size, grown = log.stat().st_size, now
-        if now - began > (shots + 1) * 900:
+        if now - began > (shots + 1) * 600:
             shots += 1
             snapshot(label, f"progress{shots:02d}", log)
-        if now > limit or now - grown > 2400:
+        if now > limit or now - grown > 840:
             snapshot(label, "stopped", log)
             os.killpg(process.pid, 9)
             process.wait()
