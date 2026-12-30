@@ -1,0 +1,230 @@
+//! The Rust page answers what the Mac's layer tests of scrolling asked of the Swift drawing that is gone.
+//! Each test keeps the document and the numbers of the Swift test it replaces.
+#![forbid(unsafe_code)]
+
+pub mod desktop_input;
+
+use desktop_input::{Screen, at};
+use loom_runtime::{controls::Point, layout::box_model::Size, page::Surface, session::Input};
+
+const WIDTH: f64 = 300.;
+
+fn size(width: f64, height: f64) -> Surface {
+    Surface { viewport: Size { width, height }, renders_frames: true, ..Surface::default() }
+}
+
+/// `HorizontalScrollViewTests.source`, with ids on the two scroll views.
+fn strip_page(count: usize, reveal: &str, center: bool) -> String {
+    let center = if center { ", justify: .center" } else { "" };
+    format!(
+        r#"
+state count = {count}
+state selected = "{reveal}"
+ScrollView {{
+    VStack(spacing: 0) {{
+        Rect().frame(height: 300).fillWidth()
+        ScrollView(.horizontal, reveal: selected{center}) {{
+            Spacer().frame(width: 5)
+            for i in range(count) key i {{ Rect().frame(width: 90, height: 74).background(.card).id("t\(i)").onTap {{ emit("open", i) }} }}
+            Spacer().frame(width: 10)
+        }}.id("strip")
+        Rect().frame(height: 400).fillWidth()
+    }}
+}}.id("page")
+"#
+    )
+}
+
+fn open(count: usize, reveal: &str, center: bool, right_to_left: bool) -> Screen {
+    let mut surface = size(WIDTH, 400.);
+    surface.right_to_left = right_to_left;
+    Screen::open(&strip_page(count, reveal, center), surface)
+}
+
+const ON_STRIP: Point = Point { x: 150., y: 330. };
+
+fn strip(screen: &Screen) -> f64 {
+    screen.offset("strip").x
+}
+
+fn select(screen: &mut Screen, target: &str) {
+    screen.set("selected", Input::Text(target));
+    screen.frame();
+}
+
+/// Lets a reveal that moves come to rest.
+fn rest(screen: &mut Screen) {
+    screen.frame_at(screen.now + 5.);
+}
+
+// testVerticalDeltasMoveTheStripAndNeverTheList
+#[test]
+fn vertical_deltas_move_the_strip_and_never_the_list() {
+    let mut screen = open(12, "", false, false);
+    screen.scroll(ON_STRIP, 0., -40., true);
+    assert_eq!((strip(&screen), screen.offset("page").y), (40., 0.));
+    screen.scroll(ON_STRIP, 0., 25., true);
+    assert_eq!(strip(&screen), 15.);
+    screen.scroll(ON_STRIP, 0., 500., true);
+    assert_eq!(strip(&screen), 0.);
+    screen.scroll(ON_STRIP, 0., -100_000., true);
+    assert_eq!(strip(&screen), 795., "5 + 12 cards of 90 + 10, less the width of 300");
+    assert_eq!(screen.offset("page").y, 0.);
+}
+
+// testTheFirstFrameIsAlreadyRevealed
+#[test]
+fn the_first_frame_is_already_revealed() {
+    let screen = open(12, "t8", false, false);
+    assert_eq!(strip(&screen), 620.);
+}
+
+// testTheFirstCenteredRevealDoesNotAnimateAfterStartingWithoutATarget
+#[test]
+fn a_first_centered_reveal_after_no_target_does_not_animate() {
+    let mut screen = open(12, "", true, false);
+    select(&mut screen, "t8");
+    assert_eq!(strip(&screen), 620.);
+    assert!(!screen.page.snapshot().unwrap().moves_on);
+}
+
+// testReselectingTheSameTargetAfterClearingRevealsItAgain
+#[test]
+fn a_target_selected_again_after_clearing_is_revealed_again() {
+    for center in [false, true] {
+        let mut screen = open(12, "t8", center, false);
+        assert_eq!(strip(&screen), 620.);
+        select(&mut screen, "");
+        assert_eq!(strip(&screen), 620., "clearing the target keeps the offset");
+        screen.scroll(ON_STRIP, 0., 620., true);
+        assert_eq!(strip(&screen), 0.);
+        select(&mut screen, "t8");
+        assert_eq!(screen.page.snapshot().unwrap().moves_on, center, "only a centered reveal moves there");
+        rest(&mut screen);
+        assert_eq!(strip(&screen), 620.);
+    }
+}
+
+// testCenterRevealSpringsTheContentAndAWheelCancelsIt
+#[test]
+fn a_centered_reveal_springs_and_a_wheel_ends_it() {
+    let mut screen = open(12, "t8", true, false);
+    assert_eq!(strip(&screen), 620.);
+    assert!(!screen.page.snapshot().unwrap().moves_on, "the first reveal is not animated");
+    select(&mut screen, "t2");
+    assert!(screen.page.snapshot().unwrap().moves_on);
+    screen.scroll(ON_STRIP, 0., -40., true);
+    screen.lift();
+    let held = strip(&screen);
+    rest(&mut screen);
+    assert_eq!(strip(&screen), held, "the wheel took the strip from the reveal");
+}
+
+// testDirectionChangesRevealTheSameTargetAgain
+#[test]
+fn a_change_of_direction_reveals_the_target_again() {
+    let mut screen = open(12, "t8", true, false);
+    for right_to_left in [true, false] {
+        screen.surface.right_to_left = right_to_left;
+        screen.frame();
+        rest(&mut screen);
+        let (tile, area) = (screen.place("t8"), screen.place("strip"));
+        let (middle, of_area) = (tile.x + tile.width / 2., area.x + area.width / 2.);
+        assert!((middle - of_area).abs() <= 0.5, "{right_to_left}: {middle} {of_area}");
+    }
+}
+
+// testNarrowingKeepsAVisibleTargetWithoutUndoingManualScroll
+#[test]
+fn narrowing_keeps_a_visible_target_and_leaves_a_manual_scroll() {
+    for center in [false, true] {
+        let mut screen = open(12, "t8", center, false);
+        for (width, offset) in [(190., 625.), (130., 685.)] {
+            screen.surface.viewport.width = width;
+            screen.frame();
+            rest(&mut screen);
+            assert_eq!(strip(&screen), offset, "{center} {width}");
+            let (tile, area) = (screen.place("t8"), screen.place("strip"));
+            assert!(tile.x >= area.x && tile.x + tile.width <= area.x + area.width);
+        }
+        screen.scroll(at(50., 330.), 0., 1000., true);
+        screen.lift();
+        screen.surface.viewport.width = 110.;
+        screen.frame();
+        rest(&mut screen);
+        assert_eq!(strip(&screen), 0.);
+    }
+}
+
+// testNarrowingUsesTheNewPositionWhenTheStripReflows
+#[test]
+fn narrowing_uses_the_new_place_when_the_strip_reflows() {
+    let source = r#"
+state leading = 220
+ScrollView(.horizontal, reveal: "item") {
+    Spacer().frame(width: leading)
+    Rect().frame(width: 50, height: 40).id("item")
+    Spacer().frame(width: 520 - leading)
+}
+"#;
+    let mut screen = Screen::open(source, size(300., 40.));
+    assert_eq!(screen.place("item").x, 220.);
+    screen.set("leading", Input::Int(20));
+    screen.surface.viewport.width = 200.;
+    screen.frame();
+    rest(&mut screen);
+    assert_eq!(screen.place("item").x, 20.);
+}
+
+// testADocumentCollapsesAHeaderWithHysteresisFromTheOffsetBinding
+#[test]
+fn a_document_collapses_a_header_with_hysteresis_from_the_offset_binding() {
+    let source = r#"
+state y = 0
+state collapsed = false
+state toggles = []
+VStack(spacing: 0) {
+    Rect().frame(height: collapsed ? 56 : 200).fillWidth().id("header")
+    ScrollView(offset: $y) {
+        List { for i in range(60) key i { Text("Row \(i)").frame(height: 40).fillWidth() } }
+    }.onChange {
+        if !collapsed && newValue >= 0.6 * 100 {
+            collapsed = true
+            toggles.append(newValue)
+        } else if collapsed && newValue <= 0.5 * 100 {
+            collapsed = false
+            toggles.append(newValue)
+        }
+    }.grow().id("s")
+}
+"#;
+    let mut screen = Screen::open(source, size(400., 600.));
+    let toggles = |screen: &Screen| {
+        let session = screen.page.snapshot().unwrap().session;
+        let loom_runtime::model::Value::List(list) = screen.value("toggles") else { panic!() };
+        let items = session.values().list(list).unwrap();
+        items.iter().map(|value| session.values().text(*value).unwrap()).collect::<Vec<_>>()
+    };
+    let to = |screen: &mut Screen, value: f64| {
+        let from = screen.offset("s").y;
+        let area = screen.place("s");
+        screen.scroll(at(100., area.y + 100.), 0., from - value, true);
+        screen.frame();
+        assert_eq!(screen.offset("s").y, value);
+    };
+    assert_eq!(screen.place("header").height, 200.);
+    for value in [10., 30., 59.] {
+        to(&mut screen, value);
+    }
+    assert_eq!(toggles(&screen), Vec::<String>::new());
+    to(&mut screen, 61.);
+    assert_eq!(toggles(&screen), ["61"]);
+    assert_eq!(screen.place("header").height, 56.);
+    for value in [55., 52., 51., 58., 70.] {
+        to(&mut screen, value);
+    }
+    assert_eq!(toggles(&screen), ["61"]);
+    to(&mut screen, 49.);
+    assert_eq!(toggles(&screen), ["61", "49"]);
+    assert_eq!(screen.place("header").height, 200.);
+}
