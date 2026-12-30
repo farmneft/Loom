@@ -170,19 +170,35 @@ impl RowFlight {
         if hosted && self.settle.as_ref().is_some_and(|settle| settle.is_current(run.changes, now)) {
             return;
         }
-        let settles = hosted && !run.motion.is_at_rest() && run.motion.state() != SwipeState::Dragging;
+        // The springs of a finger that pauses are the host's to play as well, until it moves again.
+        let settles = hosted && !run.motion.is_at_rest() && (!self.dragged() || self.paused(now));
         self.settle = settles.then(|| Settle::plan(&self.layout, &run.motion, run.changes, now));
     }
 
     pub(super) fn needs_frames(&self) -> bool {
-        self.row.moving() && !(self.hosted && (self.settle.is_some() || self.row.run.motion.is_at_rest()))
+        // While a finger moves the row, a host that plays motion is drawn by the events alone.
+        self.row.moving() && !(self.hosted && (self.settle.is_some() || self.row.run.motion.is_at_rest() || self.dragged()))
+    }
+
+    fn dragged(&self) -> bool {
+        self.row.run.motion.state() == SwipeState::Dragging
+    }
+
+    /// When a finger that stays still hands the row's springs to the host.
+    fn pause(&self) -> Option<f64> {
+        let waits = self.hosted && self.settle.is_none() && self.dragged() && !self.row.run.motion.is_at_rest();
+        waits.then(|| self.row.moved_at + self.row.run.idle_delay())
+    }
+
+    fn paused(&self, now: f64) -> bool {
+        now >= self.row.moved_at + self.row.run.idle_delay()
     }
 
     fn wake(&self, now: f64) -> Option<f64> {
         if self.needs_frames() {
             Some(super::FRAME)
         } else {
-            self.row.deadline().map(|deadline| (deadline - now).max(0.))
+            self.row.deadline().or_else(|| self.pause()).map(|deadline| (deadline - now).max(0.))
         }
     }
 
@@ -902,14 +918,15 @@ impl PageLayout {
         std::mem::replace(&mut self.drew_swipe, !self.row_flights.is_empty()) && self.row_flights.is_empty()
     }
 
-    /// Moves the swiped rows on to `now`, and says whether one of them closed and left.
+    /// Moves the swiped rows on to `now`, and says whether there is something new to draw: one of
+    /// them closed and left, or a finger that paused over one hands its springs to the host.
     pub(crate) fn tick_rows(&mut self, now: f64) -> bool {
         let rows = self.row_flights.len();
         self.row_flights.retain_mut(|r| {
             r.row.tick(now);
             r.row.run.motion.state() != SwipeState::Closed
         });
-        rows != self.row_flights.len()
+        rows != self.row_flights.len() || self.row_flights.iter().any(|r| r.pause().is_some_and(|due| now >= due))
     }
 
     pub(super) fn row_flight(&self, e: u32) -> Option<&RowFlight> {

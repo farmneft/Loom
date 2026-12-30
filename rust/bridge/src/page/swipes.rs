@@ -530,6 +530,62 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_that_pauses_hands_the_springs_to_the_host_until_it_moves_again() {
+        let mut row = Row::open();
+        row.0.page(|live| {
+            live.surface.renders_frames = false;
+            live.page.set_exits(loom_runtime::display::Exits::Hosted);
+        });
+        crate::page::motion_tests::hosted(row.0.id);
+        let motion = |row: &Row| {
+            let answer = crate::page::motion(row.0.id);
+            let bytes = crate::find::<Vec<u8>>(answer.id).unwrap().to_vec();
+            assert!(crate::free(answer.id));
+            (bytes[0] & 1, f64::from_le_bytes(bytes[1..9].try_into().unwrap()))
+        };
+        row.wheel(0., 0., BEGAN, 0);
+        for _ in 0..6 {
+            row.wheel(-20., 0., CHANGED, 0);
+            assert!(crate::mac_display::painted_tracks(row.0.id).is_empty(), "no keyframes while events stream");
+        }
+        // No frames while the finger is down: the page asks to be drawn once, when the finger has paused.
+        let (moving, due) = motion(&row);
+        assert_eq!(moving, 0);
+        assert!(due > row.0.time && due < row.0.time + 0.1, "{due} {}", row.0.time);
+        row.draw(due + 0.001);
+        let tracks = crate::mac_display::painted_tracks(row.0.id);
+        assert!(tracks.contains(&1), "the springs of the buttons run in the host: {tracks:?}");
+        assert_eq!(motion(&row).0, 0);
+        row.wheel(-2., 0., CHANGED, 0);
+        assert!(crate::mac_display::painted_tracks(row.0.id).is_empty(), "the next event takes the layers back");
+        assert_eq!(row.shown() & 8, 8);
+    }
+
+    #[test]
+    fn the_surface_of_a_flattened_row_is_painted_below_it_and_follows_it() {
+        let mut row = Row::new(r##"
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) { Text("Channel").margin(leading: 70, top: 10) }.frame(width: 200, height: 62)
+                    .reveal(trailing: [["id": "pin", "title": "Pin"]], trailingInset: 1, surface: "#e5e5ea") { }.id("row")
+            }.fillWidth().fillHeight()
+        "##);
+        row.wheel(0., 0., BEGAN, 0);
+        row.wheel(-20., 0., CHANGED, 0);
+        row.wheel(-21., 0., CHANGED, 0);
+        let painted = |row: &Row| crate::mac_display::painted_order(row.0.id);
+        let grey = |color: [f64; 4]| (color[0] - 229. / 255.).abs() < 0.01 && (color[2] - 234. / 255.).abs() < 0.01;
+        let nodes = painted(&row);
+        let surface = nodes.iter().position(|node| grey(node.1)).expect("the surface is painted");
+        let content = nodes.iter().position(|node| node.0 == 9).expect("the text of the row");
+        assert!(surface < content, "{nodes:?}");
+        // Inset by three points under the row, both went the same 41 points.
+        assert_eq!([nodes[surface].2, nodes[content].2], [3. - 41., 70. - 41.]);
+        row.close(false, false);
+        row.draw(row.0.time + 0.1);
+        assert!(painted(&row).iter().all(|node| !grey(node.1)), "{:?}", painted(&row));
+    }
+
+    #[test]
     fn a_swipe_of_another_row_closes_the_open_one() {
         let two = PAGE.replace("ZStack(alignment: .topLeading) {", "ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 0) {")
             .replace(r#".id("row")"#, r#".id("row")

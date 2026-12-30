@@ -569,6 +569,8 @@ pub struct Row<M> {
     animated_close: bool,
     /// Whether a drag took the row across the point from which a lift runs its first action.
     pub(crate) clicked: bool,
+    /// When the finger last moved the row.
+    pub(crate) moved_at: f64,
     pub options: Vec<Item>,
     pub run: Run<M>,
     pub delivered: bool,
@@ -587,6 +589,7 @@ impl<M: Motion> Row<M> {
             close_deadline: None,
             animated_close: false,
             clicked: false,
+            moved_at: 0.,
             buttons: Buttons {
                 active: true,
                 count,
@@ -640,10 +643,12 @@ impl<M: Motion> Row<M> {
         }
         match gesture.phase {
             Phase::Began => {
+                self.moved_at = gesture.time;
                 self.begin();
                 self.run.samples.add(0., gesture.sampled);
             }
             Phase::Changed if self.buttons.tracking => {
+                self.moved_at = gesture.time;
                 self.clicked |= self.run.drag(
                     gesture.translation,
                     None,

@@ -5459,7 +5459,7 @@ impl<'doc> Page<'doc> {
         self.session.keep_animation(self.host_animation.take());
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();
         // A host that plays the rows' way to rest asks for no frames, and still finds them where they are.
-        let row_left = self.layout.tick_rows(surface.now);
+        let rows_changed = self.layout.tick_rows(surface.now);
         if surface.now > self.surface.now {
             for (name, id, [x, y, z, _]) in hovered {
                 let args = [
@@ -5477,7 +5477,7 @@ impl<'doc> Page<'doc> {
         self.pager_turns.clear();
         let mut changed = std::mem::take(&mut self.host_changed)
             || scene_frame
-            || row_left
+            || rows_changed
             || prior != self.session.revision()
             || self.display.drawing().is_some_and(|scene| {
                 self.layout.game_queries.is_some() && scene.physics_changed()
