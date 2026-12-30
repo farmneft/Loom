@@ -79,7 +79,6 @@ final class HostPhotoContentModeTests: XCTestCase {
         return view
     }
 
-    /// The page draws the picture into a layer of its own tree: the runtime's element holds none.
     private func layer(in view: LoomView, showing picture: CGImage) throws -> CALayer {
         func find(_ layer: CALayer) -> CALayer? {
             if let contents = layer.contents, (contents as AnyObject) === picture { return layer }

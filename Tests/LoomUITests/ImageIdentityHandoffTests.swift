@@ -31,18 +31,9 @@ final class ImageIdentityHandoffTests: XCTestCase {
 
     private let document = try! ImageIdentityHandoffTests.fixture("handoff-document")
 
-    /// The page draws the image into a layer of its own tree: the runtime's elements hold none.
-    private func imageLayer(_ view: LoomView) -> CALayer? {
-        func find(_ layer: CALayer) -> CALayer? {
-            if layer is ImageLayer { return layer }
-            return (layer.sublayers ?? []).lazy.compactMap(find).first
-        }
-        return view.rustPage?.shownContent.flatMap(find)
-    }
-
-    private func imageLayer(_ view: LoomView, _ id: String) -> ImageLayer? {
+    private func imageLayer(_ view: LoomView, _ id: String? = nil) -> ImageLayer? {
         func find(_ layer: CALayer) -> ImageLayer? { layer as? ImageLayer ?? (layer.sublayers ?? []).lazy.compactMap(find).first }
-        return view.rustPage?.layers(id: id).lazy.compactMap(find).first
+        return (id.map { view.rustPage?.layers(id: $0) ?? [] } ?? [view.rustPage?.shownContent].compactMap { $0 }).lazy.compactMap(find).first
     }
 
     private func view(_ images: Source) throws -> LoomView {
@@ -169,7 +160,7 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testAListRowThatIsAnImageStaysAttachedAcrossAnUpdate() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-a-list-row-that-is-an-image-stays-attached-across-an-update"), width: 180, height: 100, images: images)
-        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view))
         XCTAssertNotNil(layer.superlayer?.superlayer)
         view.runtime.set("name", .string("peer:2"))
         view.updateNow()
@@ -185,10 +176,10 @@ final class ImageIdentityHandoffTests: XCTestCase {
         second.keepsShown = true
         let view = try rendered(Self.fixture("handoff-changing-provider-does-not-offer-the-previous-providers-avatar"), width: 180, height: 100, images: first)
         let previous = try XCTUnwrap(first.loads.first)
-        XCTAssertTrue((imageLayer(view) as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("peer:1"))
+        XCTAssertTrue((imageLayer(view))?.contents as AnyObject? === FakeImageSource.image("peer:1"))
         view.images = second
         view.updateNow()
-        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view))
         XCTAssertEqual(first.cancelled, ["peer:1"])
         XCTAssertEqual(second.loads.count, 1)
         XCTAssertNil(second.shown.first ?? nil)
@@ -228,7 +219,7 @@ final class ImageIdentityHandoffTests: XCTestCase {
         let images = Source()
         images.transforms = true
         let view = try rendered(Self.fixture("handoff-baked-blur-retires-clear-pixels-before-asking-the-source"), width: 100, height: 100, images: images)
-        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view))
         let original = try XCTUnwrap(images.held["item:1"])
         let clear = FakeImageSource.image("clear")
         original(clear, true)
@@ -369,7 +360,7 @@ final class ImageIdentityHandoffTests: XCTestCase {
         images.synchronous = []
         view.runtime.set("hide", .bool(true))
         view.updateNow()
-        let blurred = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let blurred = try XCTUnwrap(imageLayer(view))
         XCTAssertEqual(blurred.sourceKey?.options?.blur, 8)
         XCTAssertNil(blurred.contents)
     }
@@ -467,7 +458,7 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testClearingARestoredThumbnailDoesNotFadeTheNextNonanimatedImage() throws {
         let images = Source()
         let view = try view(images)
-        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view))
         let full = FakeImageSource.image("item:1@a")
         let preview = FakeImageSource.image("preview")
         try XCTUnwrap(images.held["item:1@a"])(full, false)
