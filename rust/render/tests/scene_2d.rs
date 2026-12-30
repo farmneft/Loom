@@ -155,6 +155,9 @@ Physics(gravity: [0, 900]) {
     assert!((1..=4).contains(&(next - steps)));
 }
 
+#[path = "scene_2d/stage.rs"]
+mod stage;
+
 fn surface(width: f64, height: f64) -> Surface {
     Surface {
         viewport: Size { width, height },
@@ -991,6 +994,9 @@ Physics(bounds: false) {
     );
     check(0.33, &[Event::Handler("jump", &[])], false, blue);
 }
+
+#[path = "scene_2d/soft_bodies.rs"]
+mod soft_bodies;
 
 #[test]
 fn sprites_follow_the_clock_of_their_own_container() {
