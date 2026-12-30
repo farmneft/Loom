@@ -73,7 +73,8 @@ def build(label):
 
 
 def main():
-    sh("bash", "scripts/prepare-share-loom.sh")
+    if (ROOT / "scripts/prepare-share-loom.sh").exists():
+        sh("bash", "scripts/prepare-share-loom.sh")
     pinned = out("git", "-C", "packages/Loom", "rev-parse", "HEAD").strip()
     failed = False
     for entry in revisions():
