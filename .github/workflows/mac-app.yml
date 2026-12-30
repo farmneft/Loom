@@ -24,8 +24,11 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: "false"
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  APP_REF: d09ae73338c9e6f97fc357e067a7020762b3d639
-  IOS_SHA: 5f7947b46c000cf58a7e8960cf1ceb45c7fda9f6
+  APP_REF: 05d189d17dcdd8a03706ef2ea57c77ce88253271
+  IOS_SHA: f60d4c2546c93fd5fd5e303bdcbb4e7c66a5f61a
+  # The native libraries are keyed by the revisions they were first built from: the newer ones change no native input.
+  NATIVE_REF: d09ae73338c9e6f97fc357e067a7020762b3d639
+  NATIVE_IOS_SHA: 5f7947b46c000cf58a7e8960cf1ceb45c7fda9f6
   DD: /Users/runner/loom-dd
   NATIVE: /Users/runner/loom-native
 
@@ -64,7 +67,8 @@ jobs:
       - name: Fingerprint native inputs
         id: key
         run: |
-          echo "key=native-$(uname -m)-$IOS_SHA-$(xcodebuild -version | shasum | cut -c1-8)-$(git ls-tree HEAD submodules/ third-party/ core-xprojects/ scripts/configure_frameworks.sh scripts/framework-inputs.sh scripts/sync-headers.sh scripts/prepare-telegram-api.py scripts/prepare-flat-serialization.py scripts/prepare-lean-sync-core.py scripts/flatc | shasum -a 256 | cut -c1-20)" >> "$GITHUB_OUTPUT"
+          git fetch -q --depth 1 origin "$NATIVE_REF"
+          echo "key=native-$(uname -m)-$NATIVE_IOS_SHA-$(xcodebuild -version | shasum | cut -c1-8)-$(git ls-tree "$NATIVE_REF" submodules/ third-party/ core-xprojects/ scripts/configure_frameworks.sh scripts/framework-inputs.sh scripts/sync-headers.sh scripts/prepare-telegram-api.py scripts/prepare-flat-serialization.py scripts/prepare-lean-sync-core.py scripts/flatc | shasum -a 256 | cut -c1-20)" >> "$GITHUB_OUTPUT"
       - name: Build tools
         # Homebrew has few bottles for Intel: meson and cmake from source took over an hour.
         env:
@@ -233,7 +237,11 @@ jobs:
           key: ${{ steps.key.outputs.key }}
       - name: Unpack native libraries
         if: steps.native.outputs.cache-hit == 'true'
-        run: tar -xf "$NATIVE/native.tar"
+        run: |
+          tar -xf "$NATIVE/native.tar"
+          python3 scripts/prepare-telegram-api.py
+          python3 scripts/prepare-flat-serialization.py
+          python3 scripts/prepare-lean-sync-core.py
       - run: rm -rf "$NATIVE"; df -h / | tail -1
       - uses: actions/cache/restore@v4
         with:

@@ -51,6 +51,14 @@ case "type":
             pause(25)
         }
     }
+case "swipe":
+    // input swipe x y dx holdms: two fingers sideways, no momentum, the fingers lift after holdms
+    let at = point(), dx = number(3)
+    mouse(.mouseMoved, at)
+    wheel(0, 0, phase: 1, momentum: 0, at: at)
+    for _ in 0 ..< 24 { wheel(dx / 24, 0, phase: 2, momentum: 0, at: at); pause(4) }
+    pause(number(4))
+    wheel(0, 0, phase: 4, momentum: 0, at: at)
 case "scroll":
     let at = point(), dx = number(3), dy = number(4), hold = args.count > 5
     mouse(.mouseMoved, at)

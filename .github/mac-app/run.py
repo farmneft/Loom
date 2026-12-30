@@ -91,13 +91,68 @@ def input_(*args):
     time.sleep(1.5)
 
 
+def row_point(name):
+    info = window()
+    found = [e for e in elements() if name in e.get("text", "") and e["frame"][0] < info[3] * 0.45]
+    say("row", name, [e["frame"] for e in found][:3])
+    if not found:
+        return None
+    return screen_point(found[0]["frame"])
+
+
+def swipe(name, row, dx):
+    say("== swipe", name, "dx", dx)
+    shot(f"{name}-0-before")
+    movie = subprocess.Popen(["screencapture", "-x", "-v", "-V", "9", str(SHOTS / f"{name}.mov")], stdin=subprocess.DEVNULL)
+    time.sleep(1.5)
+    gesture = subprocess.Popen([INPUT, "swipe", str(row[0]), str(row[1]), str(dx), "3000"])
+    time.sleep(1.8)
+    shot(f"{name}-1-held")
+    gesture.wait(timeout=30)
+    info = window()
+    for i in range(6):
+        run("screencapture", "-x", "-o", f"-l{info[0]}", SHOTS / f"{name}-2-settling-{i}.png")
+    time.sleep(2)
+    shot(f"{name}-3-rest")
+    try:
+        movie.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        movie.kill()
+
+
+def scenario():
+    info = window()
+    row = row_point("Message Lab") or (info[1] + 160, info[2] + 180)
+    for name, dx in (("left", -200), ("right", 200)):
+        swipe(name, row, dx)
+        # A click elsewhere closes the open row.
+        input_("click", info[1] + info[3] * 0.7, info[2] + info[4] * 0.4)
+        time.sleep(1)
+    (SHOTS / "tree-after.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
+
+    say("== chat and field")
+    row = row_point("Message Lab")
+    if row:
+        input_("click", *row)
+    else:
+        say(tgdev("open", f"chat:{(1 << 32) + 7770100}")[1][:300])
+    time.sleep(4)
+    shot("chat")
+    input_("click", info[1] + info[3] * 0.62, info[2] + info[4] - 26)
+    input_("type", "Hello from CI")
+    shot("typed")
+    input_("scroll", info[1] + info[3] * 0.65, info[2] + info[4] * 0.45, 0, 400)
+    time.sleep(2)
+    shot("scrolled")
+
+
 run("swiftc", "-O", ".github/mac-app/input.swift", "-o", INPUT, check=True)
 say(run(INPUT, "check").stdout.strip())
 shutil.copytree(BUILT, APP, symlinks=True)
 shaders(APP / "Contents/Resources")
 sign(APP)
 env = dict(os.environ, CFFIXED_USER_HOME=str(HOME), TG_ISOLATED_PROFILE=PROFILE, TG_OFFLINE_SEED=str(SEED),
-           TG_OFFLINE_SEED_MESSAGES="1", TG_OFFLINE_SEED_ONLINE="1", TG_OFFLINE_SEED_CHATS="40")
+           TG_OFFLINE_SEED_MESSAGES="1", TG_OFFLINE_SEED_ONLINE="1", TG_OFFLINE_SEED_CHATS="40", TG_OFFLINE_SEED_STORIES="1")
 log = open(SHOTS / "app.log", "w")
 app = subprocess.Popen([str(APP / "Contents/MacOS/Telegram"), "-DevInspectorEnabled", "YES", "-DevInspectorAllowInput", "YES",
                         "-ApplePersistenceIgnoreState", "YES"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, cwd=TEMP)
@@ -118,38 +173,7 @@ try:
     shot("01-list")
     (SHOTS / "01-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
 
-    rows = elements()
-    lab = next((e for e in rows if "Message Lab" in e.get("text", "")), None)
-    if lab and window():
-        input_("click", *screen_point(lab["frame"]))
-    else:
-        say("no Message Lab row; opening by route")
-        say(tgdev("open", f"chat:{(1 << 32) + 7770100}")[1][:300])
-    time.sleep(4)
-    shot("02-chat")
-    (SHOTS / "02-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
-
-    info = window()
-    # The field is at the bottom of the chat column.
-    field = (info[1] + info[3] * 0.62, info[2] + info[4] - 26)
-    input_("click", *field)
-    input_("type", "Hello from CI")
-    shot("03-typed")
-    time.sleep(0.6)
-    shot("03-typed-b")
-
-    middle = (info[1] + info[3] * 0.65, info[2] + info[4] * 0.45)
-    input_("scroll", *middle, 0, 400)
-    time.sleep(2)
-    shot("04-scrolled")
-
-    row = (info[1] + min(200, info[3] * 0.2), info[2] + 180)
-    gesture = subprocess.Popen([INPUT, "scroll", str(row[0]), str(row[1]), "-120", "0", "hold"])
-    time.sleep(2)
-    shot("05-swipe-held")
-    gesture.wait(timeout=30)
-    time.sleep(2)
-    shot("06-swipe-released")
+    scenario()
     ok = app.poll() is None
     say("app alive at the end:", ok)
 finally:

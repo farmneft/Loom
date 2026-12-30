@@ -1,2 +1,2 @@
 # label  owner/repo  ref        ("label pinned" = the Loom this app commit pins)
-pinned pinned
+swipe farmneft/Loom swipe-mac
