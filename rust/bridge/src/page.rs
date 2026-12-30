@@ -110,6 +110,8 @@ struct LivePage {
     pins: Option<Box<pins::Pins>>,
     moves: list_moves::Moves,
     swipe_calls: Vec<swipes::Call>,
+    /// Whether the motion record last told of swiped rows.
+    told_rows: bool,
     key_calls: Vec<swipes::KeyCall>,
     activation: Option<(u64, u32)>,
     told: Option<(u64, u64, bool)>,
@@ -220,6 +222,7 @@ impl LivePage {
             pins: None,
             moves: Default::default(),
             swipe_calls: Vec::new(),
+            told_rows: false,
             key_calls: Vec::new(),
             activation: None,
             told: None,
@@ -2291,11 +2294,26 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let is_busy = live.page.shows_busy().ok()?;
         let rows = u8::from(live.page.is_reordering()) << 5;
         let is_lifted = live.page.lifted_row_hole().is_some();
+        // A host that plays motion by itself learns here how the swiped rows are after a picture, and
+        // once more when the last of them has left.
+        let swiped = live.page.has_swiped_rows();
+        let swipes = if live.surface.renders_frames || !(std::mem::replace(&mut live.told_rows, swiped) || swiped) {
+            None
+        } else {
+            let mut w = frame::Writer(Vec::new());
+            swipes::write_rows(&mut w, &mut live.page)?;
+            Some(w.0)
+        };
         let snapshot = live.page.snapshot().ok()?;
         let mut w = frame::Writer(Vec::with_capacity(if live.scrolls.range.is_empty() { 17 } else { 128 }));
         w.byte(rows | u8::from(moving))?;
         w.floats(&[due])?;
         w.u64(snapshot.revision)?;
+        if let Some(swipes) = swipes {
+            w.count(u32::MAX as usize - 3)?;
+            w.count(swipes.len())?;
+            w.put(&swipes)?;
+        }
         let instances = snapshot.session.instances();
         let revision = snapshot.session.revision();
         live.scrolls.anchors.clear();
