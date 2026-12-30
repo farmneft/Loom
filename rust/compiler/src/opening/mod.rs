@@ -5,6 +5,7 @@
 //! * `checks`: the libraries and contract checks of a compiled screen.
 
 pub mod checks;
+pub mod choice;
 pub mod compile_cache;
 pub mod loom_compiler_host;
 pub mod module_catalog;

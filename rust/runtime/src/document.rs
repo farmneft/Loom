@@ -202,6 +202,14 @@ pub struct Document<'a> {
 }
 
 impl Document<'_> {
+    /// Whether the entry of `meta` under this name is true, read without a page.
+    pub fn meta_flag(&self, name: &str) -> bool {
+        let arena = crate::values::Arena::default();
+        let values = crate::values::Values { constants: &self.constants, arena: &arena };
+        let Some(meta @ Value::Record(_)) = self.meta else { return false };
+        values.lookup(meta, name).and_then(|found| values.truth(found)).unwrap_or(false)
+    }
+
     pub fn handler(&self, name: &str) -> Option<&Handler> {
         self.handlers.iter().find(|handler| {
             self.constants

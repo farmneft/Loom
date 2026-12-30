@@ -41,6 +41,7 @@ mod queries;
 mod pointer;
 mod row_ways;
 mod offscreen;
+mod opening;
 mod scene_keys;
 mod swipes;
 pub(crate) mod selection;
@@ -135,6 +136,7 @@ enum Reason {
     ExpressionLimit = 13,
     ArenaLimit = 14,
     StateLimit = 15,
+    CompileText = 16,
 }
 
 impl Reason {
@@ -1543,6 +1545,11 @@ pub(crate) fn open_hosted(
         asker.refuse(reason);
         None
     };
+    if let Some(changed) = document.zip(trust(access)).zip(config).and_then(|((document, access), config)| {
+        opening::changed_text(document, access, config)
+    }) {
+        return LoomBridgeAnswer { reason: Reason::CompileText as u32, ..bytes(|| Some(changed)) };
+    }
     let mut reason = None;
     let answer = keep(
         |_| 0,
@@ -1556,6 +1563,7 @@ pub(crate) fn open_hosted(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
+                let mode = opening::without_screen(mode);
                 let (mode, _profile) = match mode {
                     [mode @ .., Input::Text("profile")] => (mode, true),
                     _ => (mode, false),
