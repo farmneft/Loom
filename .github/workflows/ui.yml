@@ -1,0 +1,34 @@
+name: UI test classes
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: swift build --build-tests 2>&1 | tee tests.log | grep -E "error:|Build complete" | sort -u | head -60; grep -q "Build complete" tests.log
+      - run: |
+          set +e
+          grep -rhoE "class [A-Za-z0-9_]+: *[A-Za-z]*(TestCase|Case)\b" Tests/LoomUITests | awk '{print $2}' | tr -d ':' | sort -u | grep -E '^[A-L]' > classes
+          mkdir out
+          while read c; do
+            perl -e 'alarm 240; exec @ARGV' swift test --skip-build --filter "LoomUITests\.$c/" > out/$c.log 2>&1 < /dev/null
+            echo "$c exit $? passed $(grep -cE "Test Case.*passed" out/$c.log) failed $(grep -cE "Test Case.*failed" out/$c.log)"
+          done < classes | tee summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: classes
+          path: |
+            out
+            summary.txt
