@@ -466,6 +466,8 @@ pub struct Gesture {
     pub direction: f64,
     pub translation: f64,
     pub time: f64,
+    /// When the host saw the finger here, on its own clock. Only the speed of the swipe is taken from it.
+    pub sampled: f64,
 }
 
 impl Gesture {
@@ -636,13 +638,13 @@ impl<M: Motion> Row<M> {
         match gesture.phase {
             Phase::Began => {
                 self.begin();
-                self.run.samples.add(0., gesture.time);
+                self.run.samples.add(0., gesture.sampled);
             }
             Phase::Changed if self.buttons.tracking => {
                 self.clicked |= self.run.drag(
                     gesture.translation,
                     None,
-                    gesture.time,
+                    gesture.sampled,
                     gesture.time,
                     reduce_motion,
                 );
@@ -652,7 +654,7 @@ impl<M: Motion> Row<M> {
                 return self.run.lift(
                     gesture.translation,
                     None,
-                    gesture.time,
+                    gesture.sampled,
                     gesture.time,
                     gesture.phase == Phase::Cancelled,
                     !reduce_motion,
