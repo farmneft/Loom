@@ -117,6 +117,7 @@ struct Prepared<'a> {
     fonts: Fonts,
     themes: Arc<[(String, Decoded)]>,
     journal: Option<std::rc::Rc<run::Log>>,
+    invoke: Option<Value>,
     simulate_mocks: bool,
     observer: Option<screen::Observer>,
 }
@@ -137,6 +138,9 @@ impl Prepared<'_> {
         let scenario = scenarios.resolve(test.scenario.as_deref().unwrap_or("default"))?;
         scenario.validate(&self.compiled, self.registry)?;
         Screen::run(self, scenario, |screen| {
+            if let Some(value) = &self.invoke {
+                screen.start_with(value)?
+            }
             for action in &scenario.actions {
                 screen.action(action)?
             }
@@ -476,6 +480,7 @@ impl<'a> Runner<'a> {
             fonts,
             themes: self.env.themes.clone(),
             journal: None,
+            invoke: self.env.invoke.clone(),
             simulate_mocks: false,
             observer: None,
         })

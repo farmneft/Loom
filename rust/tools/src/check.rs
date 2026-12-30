@@ -415,6 +415,8 @@ pub struct Environment {
     pub trust: Trust,
     pub fonts: Fonts,
     pub themes: Arc<[(String, crate::theme_export::Decoded)]>,
+    /// What a test run passes to the page's `invoke` handler before the scenario plays.
+    pub invoke: Option<loom_compiler::Value>,
 }
 
 impl Default for Environment {
@@ -427,6 +429,7 @@ impl Default for Environment {
             trust: Trust::App,
             fonts: Fonts::Fixed,
             themes: Arc::default(),
+            invoke: None,
         }
     }
 }

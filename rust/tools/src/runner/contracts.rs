@@ -133,6 +133,7 @@ fn run<T>(
         prelude: None,
         fonts,
         themes: Default::default(),
+        invoke: None,
     };
     let doc = compile_document(source, Some(prelude), &env.libraries)?;
     let prepared = prepare(doc, &env.libraries, &env, Default::default())?;
