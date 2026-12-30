@@ -380,6 +380,16 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     for secret in super::node_facts::secrets(&doc) {
         out.word(secret.into());
     }
+    // The functions that the program calls, and how, for the check of an untrusted document.
+    match loom_runtime::document::function_uses(&doc) {
+        Some(uses) => {
+            out.word(uses.len() as u32);
+            for (function, kind) in uses {
+                out.words([function, kind.into()]);
+            }
+        }
+        None => out.word(u32::MAX),
+    }
     out.finish(end)
 }
 
