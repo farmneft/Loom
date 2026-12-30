@@ -1,7 +1,14 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
 import LoomNavigation
+
+public enum ViewControllerStyle: UInt8 {
+    case push, pop, none
+
+    init(_ code: UInt8) { self = Self(rawValue: code) ?? .none }
+}
 
 open class LoomNavigationHost: LoomScreenHost {
     let navigation: LoomNavigationController<LoomScreenHost>
@@ -267,13 +274,15 @@ open class LoomNavigationHost: LoomScreenHost {
         LoomHostCommit.after { Self.release(container, of: controller) }
     }
 
-    private func removeFromStack(_ screen: LoomScreenHost, replacingWith motion: ViewControllerStyle? = nil) {
-        switch NavigationRelease(isShown: screen === controller, replacedWith: motion) {
-        case .now: discardContainer(for: screen)
-        case .afterCommit: discardContainer(for: screen, afterCommit: true)
-        case .afterTransition: break
+    private func removeFromStack(_ screens: [LoomScreenHost], shown: LoomScreenHost, release: UInt8 = 0) {
+        for screen in screens {
+            switch screen === shown ? release : 0 {
+            case 0: discardContainer(for: screen)
+            case 1: discardContainer(for: screen, afterCommit: true)
+            default: break
+            }
+            screen.didRemovedFromStack()
         }
-        screen.didRemovedFromStack()
     }
 
     public override func defaultInitializer() -> LoomNavigationStage {
@@ -348,17 +357,18 @@ open class LoomNavigationHost: LoomScreenHost {
             self.cancelPendingPush?()
             var waiting: (() -> Void)? = { [weak self] in
                 guard let self, shouldPresent() else { return }
-                let plan = NavigationPush(requested: style, animated: animated, depth: self.stack.count, clearsStack: clearStack,
-                                          showsDefault: self.controller === self.defaultEmpty, immediate: self.controller.prefersImmediateStackReplacement,
-                                          always: self.alwaysAnimate, opensPrimary: self.isPrimary?(page) == true, isMain: self.isMainStack)
-                if plan.replacesStack {
-                    for removed in self.navigation.replace(with: page, above: self.empty) {
-                        self.removeFromStack(removed, replacingWith: plan.style)
-                    }
-                } else {
-                    self.navigation.push(page)
+                let shown = self.controller
+                var flags: UInt32 = 0
+                for (flag, set) in [(LoomStackFlags.animated, animated), (LoomStackFlags.clears, clearStack),
+                                    (LoomStackFlags.showsDefault, shown === self.defaultEmpty),
+                                    (LoomStackFlags.immediate, shown.prefersImmediateStackReplacement), (LoomStackFlags.always, self.alwaysAnimate),
+                                    (LoomStackFlags.primary, self.isPrimary?(page) == true), (LoomStackFlags.main, self.isMainStack),
+                                    (LoomStackFlags.requested, style != nil)] where set {
+                    flags |= flag
                 }
-                self.show(page, plan.style)
+                let change = self.navigation.apply(.push, page, other: self.empty, flags: flags, style: style?.rawValue ?? 0)
+                self.removeFromStack(change.removed, shown: shown, release: change.outcome.release)
+                self.show(page, ViewControllerStyle(change.outcome.style))
             }
             let showOnce = { let show = waiting; waiting = nil; show?() }
             let cancelWait = LoomController.waitUntilReady(page, showOnce)
@@ -372,11 +382,14 @@ open class LoomNavigationHost: LoomScreenHost {
     func show(_ controller: LoomScreenHost, _ requestedStyle: ViewControllerStyle) {
         navigation.locked = true
         let window = hostWindow
-        let transition = NavigationTransition(requestedStyle, attached: window != nil, swiping: window.map { LoomView.windowBridge.inLiveSwiping($0) } == true,
-                                              leavesStack: self.controller.removeAfterDisapper, keepLeft: self.controller.stake.keepLeft)
-        let animated = transition.animated
-        let style = transition.style
-        if let window, transition.abortsSwipe {
+        var flags: UInt32 = window == nil ? 0 : LoomStackFlags.attached
+        if window.map({ LoomView.windowBridge.inLiveSwiping($0) }) == true { flags |= LoomStackFlags.swiping }
+        if self.controller.removeAfterDisapper { flags |= LoomStackFlags.leaves }
+        if self.controller.stake.keepLeft > 0 { flags |= LoomStackFlags.shownKeeps }
+        let transition = navigation.apply(.show, flags: flags, style: requestedStyle.rawValue).outcome
+        let style = ViewControllerStyle(transition.style)
+        let animated = style != .none
+        if let window, transition.answer & 1 != 0 {
             LoomView.windowBridge.abortSwiping(window)
             navigation.locked = true
         }
@@ -409,7 +422,7 @@ open class LoomNavigationHost: LoomScreenHost {
         if !animated { LoomLayerTransaction.begin() }
         previous.viewWillDisappear(animated)
         if !animated { outgoing?.view.removeFromSuperview() }
-        if transition.removesPrevious { navigation.remove(previous) }
+        if transition.answer & 2 != 0 { navigation.remove(previous) }
         if animated { controller.viewWillAppear(true) }
         typingHold = animated && controller.becomeFirstResponder() == true ? LoomTypingHold(replacing: typingHold) : nil
         navigation.display(controller, page: incoming, replacing: animated ? outgoing : nil,
@@ -420,8 +433,7 @@ open class LoomNavigationHost: LoomScreenHost {
             }, departed: { [weak self, weak outgoing = outgoing?.view] in
                 guard let self else { return }
                 if !animated { controller.viewWillAppear(false) }
-                switch NavigationDeparture(isInStack: self.stack.contains(where: { $0 === previous }), animated: animated, keepLeft: keepLeft,
-                                           previousKeepLeft: previous.stake.keepLeft) {
+                switch self.navigation.departure(animated: animated, keeps: keepLeft != 0, previousKeeps: previous.stake.keepLeft > 0) {
                 case .release: self.discardContainer(for: previous)
                 case .detach:
                     outgoing?.stageOpacity = 1
@@ -461,55 +473,52 @@ open class LoomNavigationHost: LoomScreenHost {
 
     public func back(animated: Bool = true, forceAnimated: Bool = false, animationStyle: ViewControllerStyle = .pop, checkHandler: Bool = true) {
         guard !isLocked, let last = stack.last, !checkHandler || last.invokeNavigationBack() else { return }
-        guard let target = navigation.previous else {
+        var flags: UInt32 = 0
+        for (flag, set) in [(LoomStackFlags.animated, animated), (LoomStackFlags.forced, forceAnimated), (LoomStackFlags.always, alwaysAnimate),
+                            (LoomStackFlags.main, isMainStack)] where set {
+            flags |= flag
+        }
+        let change = navigation.apply(.back, other: defaultEmpty, flags: flags, style: animationStyle.rawValue)
+        if change.outcome.answer == 1 {
             doSomethingOnEmptyBack?()
             return
         }
-        let style = ContainerLayout.back(animationStyle, animated: animated, empty: isMainStack && target === defaultEmpty, always: alwaysAnimate, forced: forceAnimated)
-        navigation.pop()?.didRemovedFromStack()
-        show(target, style)
+        change.removed.first?.didRemovedFromStack()
+        if let target = navigation.screen(change.outcome.show) ?? stack.last { show(target, ViewControllerStyle(change.outcome.style)) }
     }
 
     public var doSomethingOnEmptyBack: (() -> Void)? = nil
 
-    private func destination(_ action: NavigationTarget.Action, _ index: Int? = nil) -> NavigationTarget {
-        NavigationTarget(action, index: index, depth: stack.count, locked: isLocked, showsRoot: controller == empty)
+    private func go(_ command: LoomStackCommandKind, index: Int = 0, flags: UInt32 = 0) {
+        let shown = controller
+        let change = navigation.apply(command, other: empty, index: index, flags: flags)
+        let toScreen = command == .index && change.outcome.release == 0
+        removeFromStack(toScreen ? change.removed : change.removed.reversed(), shown: shown, release: change.outcome.release)
+        if let target = navigation.screen(change.outcome.show) { show(target, ViewControllerStyle(change.outcome.style)) }
     }
 
     public func to(index: Int? = nil) {
-        switch destination(.index, index) {
-        case .root: popLoomToRoot(false)
-        case .stay: return
-        case let .screen(index):
-            let target = stack[index]
-            for screen in navigation.truncate(to: index + 1) { removeFromStack(screen) }
-            show(target, .none)
-        }
+        go(.index, index: index ?? 0, flags: index == nil ? 0 : LoomStackFlags.specified)
     }
 
-    public func gotoEmpty(_ animated: Bool = true) {
-        if destination(.empty) == .root { popLoomToRoot(animated) }
-    }
+    public func gotoEmpty(_ animated: Bool = true) { go(.empty, flags: animated ? LoomStackFlags.animated : 0) }
 
-    public func close(animated: Bool = true) {
-        if destination(.close) == .root { popLoomToRoot(animated) }
-    }
-
-    private func popLoomToRoot(_ animated: Bool) {
-        if stack.first !== empty { navigation.insert(empty, at: 0) }
-        for removed in navigation.popToRoot().reversed() { removeFromStack(removed, replacingWith: .pop) }
-        show(empty, ContainerLayout.back(.pop, animated: animated))
-    }
+    public func close(animated: Bool = true) { go(.close, flags: animated ? LoomStackFlags.animated : 0) }
 
     public func removeImmediately(_ controller: LoomScreenHost, upNext: Bool = true) {
-        switch NavigationRemoval(index: stack.firstIndex(where: { $0 === controller }), depth: stack.count, isRoot: controller === empty, opensNext: upNext) {
-        case .ignore: return
-        case .returnToRoot: popLoomToRoot(false)
-        case let .remove(showsPrevious):
-            if showsPrevious, let previousController { show(previousController, .none) }
-            navigation.remove(controller)
-            removeFromStack(controller)
+        let shown = self.controller
+        let change = navigation.apply(.remove, controller, other: empty, flags: upNext ? LoomStackFlags.upNext : 0)
+        let previous = navigation.screen(change.outcome.show)
+        guard change.outcome.drop_after != 0 else {
+            removeFromStack(change.removed.reversed(), shown: shown, release: change.outcome.release)
+            if let previous { show(previous, ViewControllerStyle(change.outcome.style)) }
+            return
         }
+        if let previous {
+            show(previous, .none)
+            navigation.remove(controller)
+        }
+        removeFromStack([controller], shown: self.controller)
     }
 
     public func removeUntil(_ controllerType: LoomScreenHost.Type) {
@@ -518,12 +527,11 @@ open class LoomNavigationHost: LoomScreenHost {
     }
 
     public func removeUntil(_ matches: (LoomScreenHost) -> Bool) {
-        for page in navigation.truncate(to: NavigationRemoval.kept(through: stack.firstIndex(where: matches))).reversed() { removeFromStack(page) }
-        if let top = stack.last, top !== controller { show(top, .none) }
+        go(.through, index: stack.firstIndex(where: matches) ?? 0)
     }
 
     public func removeAll() {
-        for page in navigation.truncate(to: 0) { discardContainer(for: page) }
+        for page in navigation.apply(.clear).removed { discardContainer(for: page) }
     }
 
     func navigationIsCovered(in window: LoomPlatformWindow) -> Bool {
