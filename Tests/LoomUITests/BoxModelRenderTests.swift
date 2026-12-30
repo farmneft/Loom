@@ -70,6 +70,37 @@ final class BoxModelRenderTests: XCTestCase {
         _ = window
     }
 
+    func testMarginLeavesTheHitAreaAlone() throws {
+        let (view, window) = try render("""
+        state taps = 0
+        VStack(spacing: 0, alignment: .leading) {
+            Rect().frame(width: 100, height: 30).fill(.blue).margin(top: 20, leading: 20).onTap { taps += 1 }.id("r")
+        }
+        """)
+        let r = element(view, id: "r")
+        XCTAssertEqual(r.frame.minX, 20)
+        XCTAssertEqual(r.frame.size, CGSize(width: 100, height: 30))
+        _ = window
+    }
+
+    func testOversizedCornerRadiusClampsToACapsule() throws {
+        let (view, window) = try render("""
+        VStack(spacing: 4) {
+            HStack { Text("a") }.frame(width: 60, height: 26).background("#ff0000").cornerRadius(999).id("plain")
+            HStack { Text("b") }.frame(width: 60, height: 26).background("#ff0000").cornerRadius(999, curve: "continuous").clip().id("continuous")
+            Rect().frame(width: 40, height: 20).background("#ff0000").cornerRadius(999).id("rect")
+            Rect().frame(width: 40, height: 20).background("#ff0000").cornerRadius(6).id("small")
+        }
+        """)
+        func layer(_ id: String) -> CALayer? { element(view, id: id).renderObject as? CALayer }
+        XCTAssertEqual(layer("plain")?.cornerRadius, 13)
+        XCTAssertEqual(layer("continuous")?.cornerRadius, 13)
+        XCTAssertEqual(layer("continuous")?.cornerCurve, .continuous)
+        XCTAssertEqual(layer("rect")?.cornerRadius, 10)
+        XCTAssertEqual(layer("small")?.cornerRadius, 6)
+        _ = window
+    }
+
     func testAppLayerCanKeepAnUnclampedContinuousRadius() throws {
         let source = """
         state clamp = false
@@ -90,4 +121,5 @@ final class BoxModelRenderTests: XCTestCase {
         app.updateNow()
         XCTAssertEqual(layer.cornerRadius, 9.5)
     }
+
 }
