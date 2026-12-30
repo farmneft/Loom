@@ -53,18 +53,16 @@ final class EffectBudgetPageTests: XCTestCase {
         XCTAssertEqual(view.rustPage?.isLive, true, "\(name): no page draws it")
         XCTAssertGreaterThan(colour[0], 200, name)
         XCTAssertLessThan(colour[1], 80, name)
-        XCTAssertEqual(found.count, particles ? 1 : 0, name)
+        // Without a budget the page draws these dots itself; under one Core Animation emits them, held to it.
+        XCTAssertEqual(found.count, particles && budget != nil ? 1 : 0, name)
         guard let emitter = found.first else { return }
-        if let budget {
-            XCTAssertEqual(emitter.birthRate, 0, "\(name): a budgeted emitter rests after its burst")
-            let burst = try XCTUnwrap(emitter.animation(forKey: LoomPipelineHost.burstKey), name)
-            XCTAssertLessThanOrEqual(burst.duration, budget.emitterSeconds, name)
-            let cells = try XCTUnwrap(emitter.emitterCells, name)
-            XCTAssertLessThanOrEqual(cells.reduce(Float(0)) { $0 + $1.birthRate * Float(budget.emitterSeconds) }, Float(budget.emitterParticles) + 0.5, name)
-            for cell in cells { XCTAssertLessThanOrEqual(cell.lifetime + cell.lifetimeRange, Float(budget.emitterLifetime) + 0.001, name) }
-        } else {
-            XCTAssertEqual(emitter.birthRate, 1, name)
-        }
+        guard let budget else { return }
+        XCTAssertEqual(emitter.birthRate, 0, "\(name): a budgeted emitter rests after its burst")
+        let burst = try XCTUnwrap(emitter.animation(forKey: LoomPipelineHost.burstKey), name)
+        XCTAssertLessThanOrEqual(burst.duration, budget.emitterSeconds, name)
+        let cells = try XCTUnwrap(emitter.emitterCells, name)
+        XCTAssertLessThanOrEqual(cells.reduce(Float(0)) { $0 + $1.birthRate * Float(budget.emitterSeconds) }, Float(budget.emitterParticles) + 0.5, name)
+        for cell in cells { XCTAssertLessThanOrEqual(cell.lifetime + cell.lifetimeRange, Float(budget.emitterLifetime) + 0.001, name) }
     }
 
     func testAPageWithoutABudgetIsDrawnWithItsParticles() throws { try check("no budget, particles", particles: true, budget: nil) }
