@@ -102,6 +102,19 @@ jobs:
           fi
           cp /Users/runner/flatc-x86_64 scripts/flatc
           scripts/flatc --version
+      - name: tde2e for Intel only
+        # Its script builds an arm64 slice first and runs the code generator of that slice, which Intel cannot.
+        if: runner.arch == 'X64'
+        run: |
+          python3 -I - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("core-xprojects/tde2e/tde2e/build.sh")
+          s = p.read_text()
+          s = s[:s.index("# Step 2: Build for arm64")] + s[s.index("# Step 3: Build for x86_64"):]
+          s, n = re.subn(r'(?m)^ *"\$ARM64_DIR/.*\n', "", s)
+          assert n == 2
+          p.write_text(s)
+          PY
       - if: steps.native.outputs.cache-hit != 'true'
         id: stage1
         uses: actions/cache/restore@v4
