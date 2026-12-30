@@ -566,6 +566,24 @@ pub(crate) fn painted_shifts(page: u64) -> Vec<f64> {
     tree.nodes.iter().filter(|(_, node)| node.style.kind == 6 && node.style.args[4] != 0.).map(|(_, node)| node.style.args[4]).collect()
 }
 
+/// The nodes of a page in the order they are painted, each with its colour and where it lies sideways.
+#[cfg(test)]
+pub(crate) fn painted_order(page: u64) -> Vec<(u32, [f64; 4], f64)> {
+    fn walk(tree: &Tree, id: u64, shift: f64, out: &mut Vec<(u32, [f64; 4], f64)>) {
+        let Some((_, node)) = tree.nodes.iter().find(|(at, _)| *at == id) else { return };
+        let shift = shift + if node.style.kind == 6 { node.style.args[4] } else { 0. };
+        out.push((node.style.kind, node.style.color, shift + node.style.frame[0]));
+        for &child in &node.children {
+            walk(tree, child, shift, out);
+        }
+    }
+    let mut presenter = Presenter::default();
+    let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
+    let mut out = Vec::new();
+    walk(&tree, tree.nodes[0].0, 0., &mut out);
+    out
+}
+
 #[cfg(test)]
 pub(crate) fn painted_names(page: u64) -> Vec<(u32, String)> {
     let mut presenter = Presenter::default();
