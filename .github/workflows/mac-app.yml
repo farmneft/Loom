@@ -261,6 +261,8 @@ jobs:
       - name: Build and run
         env:
           LOOM_INPUT: ${{ inputs.loom }}
+          # A first look at where the app's build stands: snapshots every 15 minutes.
+          BUILD_MINUTES: "100"
         run: python3 -I .github/mac-app/main.py
       - if: always()
         uses: actions/upload-artifact@v4

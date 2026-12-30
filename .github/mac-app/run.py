@@ -3,9 +3,10 @@ import json, os, pathlib, re, shutil, subprocess, sys, time
 
 ROOT = pathlib.Path.cwd()
 LABEL = sys.argv[1]
-SHOTS = pathlib.Path("/Users/runner/shots") / LABEL
+THEME = sys.argv[2] if len(sys.argv) > 2 else "day"
+SHOTS = pathlib.Path("/Users/runner/shots") / LABEL / THEME
 SHOTS.mkdir(parents=True, exist_ok=True)
-TEMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / f"run-{LABEL}"
+TEMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / f"run-{LABEL}-{THEME}"
 shutil.rmtree(TEMP, ignore_errors=True)
 HOME, SEED, APP = TEMP / "home", TEMP / "seed", TEMP / "Telegram.app"
 for part in ("Library/Preferences", "Library/Application Support", "Library/Caches"):
@@ -120,7 +121,25 @@ def swipe(name, row, dx):
         movie.kill()
 
 
+def glass():
+    info = window()
+    listing = (info[1] + 160, info[2] + info[4] * 0.6)
+    shot("list-top")
+    input_("scroll", *listing, 0, -240)
+    time.sleep(2)
+    shot("list-scrolled")
+    for name, peer in (("long-chat", 7780000), ("message-lab", (1 << 32) + 7770100)):
+        say(tgdev("open", f"chat:{peer}")[1][:200])
+        time.sleep(4)
+        shot(f"{name}-end")
+        input_("scroll", info[1] + info[3] * 0.65, info[2] + info[4] * 0.5, 0, 500)
+        time.sleep(2.5)
+        shot(f"{name}-scrolled")
+
+
 def scenario():
+    if "swipe" not in LABEL:
+        return glass()
     info = window()
     row = row_point("Message Lab") or (info[1] + 160, info[2] + 180)
     for name, dx in (("left", -200), ("right", 200)):
@@ -146,6 +165,10 @@ def scenario():
     shot("scrolled")
 
 
+dark = THEME == "night"
+run("osascript", "-e", f'tell application "System Events" to tell appearance preferences to set dark mode to {str(dark).lower()}')
+if dark:
+    run("defaults", "write", HOME / "Library/Preferences/.GlobalPreferences", "AppleInterfaceStyle", "Dark")
 run("swiftc", "-O", ".github/mac-app/input.swift", "-o", INPUT, check=True)
 say(run(INPUT, "check").stdout.strip())
 shutil.copytree(BUILT, APP, symlinks=True)

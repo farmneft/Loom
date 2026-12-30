@@ -1,5 +1,5 @@
 # For every Loom revision: build the app, start it, take pictures.
-import concurrent.futures, glob, hashlib, os, pathlib, re, subprocess, sys, time
+import concurrent.futures, glob, gzip, hashlib, os, pathlib, re, shutil, subprocess, sys, time
 
 ROOT = pathlib.Path.cwd()
 DD = os.environ["DD"]
@@ -46,6 +46,40 @@ def date_by_content():
         date(path, "\0".join(sorted(names)).encode())
 
 
+def snapshot(label, name, log):
+    """What runs now and where the log stands: the only way to see a build that says nothing."""
+    ps = subprocess.run(["ps", "-axww", "-o", "pid,ppid,pcpu,rss,etime,time,command"], capture_output=True, text=True).stdout.splitlines()
+    busy = sorted(ps[1:], key=lambda line: -float(line.split()[2]))[:25]
+    trimmed = [line[:400] for line in busy + [l for l in ps[1:] if any(w in l for w in ("cargo", "rustc", "swift", "xcodebuild", "Script-", " sh -c", "python", "loom"))][:80]]
+    text = log.read_text(errors="replace")
+    marks = re.findall(r"(?m)^(PhaseScriptExecution .*|SwiftCompile|SwiftDriver|CompileC|Ld .*)", text)
+    body = f"log bytes {log.stat().st_size}; compile steps {len([m for m in marks if m in ('SwiftCompile', 'SwiftDriver', 'CompileC')])}\n"
+    body += "\n".join([m[:200] for m in marks if m.startswith("PhaseScriptExecution")][-8:]) + "\n--- processes\n" + "\n".join(trimmed)
+    body += "\n--- tail without exports\n" + "\n".join([l[:300] for l in text.splitlines() if not l.startswith("    export ")][-80:])
+    (SHOTS / f"{name}-{label}.txt").write_text(body)
+    print(f"=== {name} {time.strftime('%T')}\n" + "\n".join(body.splitlines()[:40]), flush=True)
+
+
+def watch(process, log, label):
+    began = grown = time.time()
+    size, shots = 0, 0
+    limit = min(DEADLINE, began + int(os.environ.get("BUILD_MINUTES", "300")) * 60)
+    while process.poll() is None:
+        time.sleep(30)
+        now = time.time()
+        if log.stat().st_size != size:
+            size, grown = log.stat().st_size, now
+        if now - began > (shots + 1) * 900:
+            shots += 1
+            snapshot(label, f"progress{shots:02d}", log)
+        if now > limit or now - grown > 2400:
+            snapshot(label, "stopped", log)
+            os.killpg(process.pid, 9)
+            process.wait()
+            return "timeout" if now > limit else "stalled"
+    return process.returncode
+
+
 def build(label):
     date_by_content()
     log = SHOTS.parent / f"build-{label}.log"
@@ -55,16 +89,16 @@ def build(label):
                "-IgnoreFileSystemDeviceInodeChanges=YES", "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO",
                "COMPILER_INDEX_STORE_ENABLE=NO", "-jobs", "4", "-showBuildTimingSummary", "build"]
     with open(log, "w") as handle:
-        try:
-            code = subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT, timeout=max(60, DEADLINE - time.time())).returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
+        process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
+        code = watch(process, log, label)
     text = log.read_text(errors="replace")
     steps = len(re.findall(r"(?m)^(SwiftCompile|CompileC|SwiftDriver) ", text))
     line = f"{label}: build {time.time() - began:.0f} s, {steps} compile steps, exit {code}"
     print(line, flush=True)
     with open(SHOTS / "times.txt", "a") as handle:
         handle.write(line + "\n")
+    with open(log, "rb") as source, gzip.open(SHOTS / f"build-{label}.log.gz", "wb") as target:
+        shutil.copyfileobj(source, target)
     if code != 0:
         errors = list(dict.fromkeys(l[:400] for l in text.splitlines() if re.search(r"(error|fatal error)(\[E\d+\])?: |Undefined symbol|referenced from", l)))
         (SHOTS / f"errors-{label}.txt").write_text("\n".join(errors[:200]) + "\n\n" + "\n".join(l[:400] for l in text.splitlines()[-60:]))
@@ -91,8 +125,9 @@ def main():
         if not build(label):
             failed = True
             continue
-        if subprocess.run([sys.executable, "-I", ".github/mac-app/run.py", label], timeout=900).returncode:
-            failed = True
+        for theme in (("day",) if "swipe" in label else ("day", "night")):
+            if subprocess.run([sys.executable, "-I", ".github/mac-app/run.py", label, theme], timeout=900).returncode:
+                failed = True
     sys.exit(1 if failed else 0)
 
 
