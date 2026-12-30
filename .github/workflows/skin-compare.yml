@@ -1,0 +1,20 @@
+name: skin rules compare
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -40; grep -q "Build complete" build.log
+      - run: swift test --skip-build --filter 'LoomTests\.SkinRulesCompareTests' > t.log 2>&1; code=$?; grep -E 'SKIN|error:|Executed|Fatal' t.log | cut -c1-320 | head -60; exit $code
