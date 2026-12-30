@@ -5,6 +5,9 @@ mod colors;
 #[path = "../desktop_input/mod.rs"]
 pub mod desktop_input;
 mod entries;
+mod gestures;
+mod holds;
+mod hover;
 mod lenses;
 mod linear;
 mod picture;
