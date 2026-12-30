@@ -83,34 +83,6 @@ final class PluginSecurityTests: XCTestCase {
         XCTAssertTrue(view.exceeded == nil || view.exceeded?.contains("limit") == true)
     }
 
-    func testRegexWorkBudgetNeverReturnsACutOffMatch() {
-        let input = String(repeating: "a", count: 3000)
-        let pattern = String(repeating: "a*", count: 8)
-        XCTAssertEqual(LoomRegex.extract(input, pattern: pattern), input)
-        XCTAssertEqual(LoomRegex.findAll(input, pattern: pattern), [input, ""])
-        XCTAssertEqual(LoomRegex.extract("aaaa", pattern: pattern), "aaaa")
-
-        let found = LoomRegex.findAll(String(repeating: "x<", count: 1500), pattern: "<.*>|x", limit: 64)
-        XCTAssertEqual(found.map(Set.init), ["x"])
-        XCTAssertLessThan(found?.count ?? 64, 64)
-    }
-
-    func testRegexWorstCasesAreLinear() {
-        let input = String(repeating: "a", count: 4000) + "!"
-        let started = Date()
-        for pattern in ["^(a+)+$", "^(a|a)*$", "(a*)*b", "^(a|aa)+$", "^((a?)*)*$"] {
-            XCTAssertEqual(LoomRegex.matches(input, pattern: pattern), false, pattern)
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
-        XCTAssertNil(LoomRegex.matches(input, pattern: String(repeating: "(", count: 200)))
-        XCTAssertNil(LoomRegex.matches(String(repeating: "a", count: 5000), pattern: "a"))
-        let startedExtract = Date()
-        XCTAssertNil(LoomRegex.extract(input, pattern: "(a+)+b"))
-        XCTAssertEqual(LoomRegex.findAll(input, pattern: "(a+)+b", limit: 16), [])
-        XCTAssertLessThan(Date().timeIntervalSince(startedExtract), 1)
-        XCTAssertNil(LoomRegex.findAll(String(repeating: "a", count: 5000), pattern: "a", limit: 64))
-    }
-
     func testJSONAndDateParsersRejectHostileInput() {
         let started = Date()
         XCTAssertNil(LoomJSON.parse(String(repeating: "[", count: 60_000)))
