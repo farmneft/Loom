@@ -67,3 +67,7 @@ extension VM {
         }
     }
 }
+
+package protocol LoomFindEnvironment: LoomEnvironment {
+    func takeRefusal() -> Bool
+}
