@@ -31,7 +31,7 @@ env:
 
 jobs:
   app:
-    runs-on: macos-26-intel
+    runs-on: ${{ github.ref_name == 'ci-mac-app-arm' && 'macos-15' || 'macos-26-intel' }}
     timeout-minutes: 355
     steps:
       - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -47,6 +47,7 @@ jobs:
       - run: mkdir -p .github && cp -R _ctl/.github/mac-app .github/ && rm -rf _ctl
       - name: Sources
         run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -v -i beta | sort -V | tail -1)"
           df -h / | tail -1; sw_vers -productVersion; xcodebuild -version; sysctl -n hw.ncpu hw.memsize
           sudo rm -rf /Library/Developer/CoreSimulator/Volumes/* "$HOME/Library/Android" 2>/dev/null || true
           git config --global url."https://github.com/".insteadOf "git@github.com:"
@@ -84,11 +85,13 @@ jobs:
           path: ${{ env.NATIVE }}
           key: ${{ steps.key.outputs.key }}
       - id: flatc
+        if: runner.arch == 'X64'
         uses: actions/cache@v4
         with:
           path: /Users/runner/flatc-x86_64
           key: flatc-x86_64-24.12.23
       - name: flatc for Intel
+        if: runner.arch == 'X64'
         # scripts/flatc in the repository is arm64 only.
         run: |
           if [ ! -x /Users/runner/flatc-x86_64 ]; then
@@ -99,11 +102,71 @@ jobs:
           fi
           cp /Users/runner/flatc-x86_64 scripts/flatc
           scripts/flatc --version
+      - if: steps.native.outputs.cache-hit != 'true'
+        id: stage1
+        uses: actions/cache/restore@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage1-${{ steps.key.outputs.key }}
+          restore-keys: stage0-${{ steps.key.outputs.key }}
+      - name: Native libraries, group 1
+        if: steps.native.outputs.cache-hit != 'true'
+        run: python3 -I .github/mac-app/stage.py OpenH264 OpenSSL libopus libvpx mozjpeg libwebp dav1d
+      - if: steps.native.outputs.cache-hit != 'true' && steps.stage1.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage1-${{ steps.key.outputs.key }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        id: stage2
+        uses: actions/cache/restore@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage2-${{ steps.key.outputs.key }}
+          restore-keys: stage1-${{ steps.key.outputs.key }}
+      - name: Native libraries, group 2
+        if: steps.native.outputs.cache-hit != 'true'
+        run: python3 -I .github/mac-app/stage.py ffmpeg
+      - if: steps.native.outputs.cache-hit != 'true' && steps.stage2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage2-${{ steps.key.outputs.key }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        id: stage3
+        uses: actions/cache/restore@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage3-${{ steps.key.outputs.key }}
+          restore-keys: stage2-${{ steps.key.outputs.key }}
+      - name: Native libraries, group 3
+        if: steps.native.outputs.cache-hit != 'true'
+        run: python3 -I .github/mac-app/stage.py webrtc
+      - if: steps.native.outputs.cache-hit != 'true' && steps.stage3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage3-${{ steps.key.outputs.key }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        id: stage4
+        uses: actions/cache/restore@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage4-${{ steps.key.outputs.key }}
+          restore-keys: stage3-${{ steps.key.outputs.key }}
+      - name: Native libraries, group 4
+        if: steps.native.outputs.cache-hit != 'true'
+        run: python3 -I .github/mac-app/stage.py tde2e wallet-engine mtproto-engine nova-engine speech-native
+      - if: steps.native.outputs.cache-hit != 'true' && steps.stage4.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: core-xprojects/*/build
+          key: stage4-${{ steps.key.outputs.key }}
       - name: Build native libraries
         if: steps.native.outputs.cache-hit != 'true'
         run: |
           export BUILD_TIMING_LOG="$RUNNER_TEMP/timing.tsv"
-          bash scripts/configure_frameworks.sh > "$RUNNER_TEMP/native.log" 2>&1 || { grep -E '(error|fatal)[: ]' "$RUNNER_TEMP/native.log" | sort -u | cut -c1-300 | head -40; tail -60 "$RUNNER_TEMP/native.log" | cut -c1-300; exit 1; }
+          nice -n 10 bash scripts/configure_frameworks.sh > "$RUNNER_TEMP/native.log" 2>&1 || { grep -E '(error|fatal)[: ]' "$RUNNER_TEMP/native.log" | sort -u | cut -c1-300 | head -40; tail -60 "$RUNNER_TEMP/native.log" | cut -c1-300; exit 1; }
           cat "$BUILD_TIMING_LOG"
           mkdir -p "$NATIVE"
           python3 -I .github/mac-app/pack.py "$NATIVE/native.tar"

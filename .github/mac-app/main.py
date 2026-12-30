@@ -51,9 +51,9 @@ def build(label):
     log = SHOTS.parent / f"build-{label}.log"
     began = time.time()
     command = ["xcodebuild", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", "Telegram", "-configuration", "Debug",
-               "-destination", "platform=macOS,arch=x86_64", "-derivedDataPath", DD, "ONLY_ACTIVE_ARCH=YES", "-skipPackagePluginValidation", "-skipMacroValidation",
+               "-destination", "platform=macOS,arch=" + os.uname().machine, "-derivedDataPath", DD, "ONLY_ACTIVE_ARCH=YES", "-skipPackagePluginValidation", "-skipMacroValidation",
                "-IgnoreFileSystemDeviceInodeChanges=YES", "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO",
-               "COMPILER_INDEX_STORE_ENABLE=NO", "-showBuildTimingSummary", "build"]
+               "COMPILER_INDEX_STORE_ENABLE=NO", "-jobs", "4", "-showBuildTimingSummary", "build"]
     with open(log, "w") as handle:
         try:
             code = subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT, timeout=max(60, DEADLINE - time.time())).returncode
