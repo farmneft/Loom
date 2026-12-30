@@ -9,18 +9,17 @@ final class HostPhotoContentModeTests: XCTestCase {
         let photo = try makePhoto()
         let picked = LoomPickedImages()
         let view = try makeView(picked, name: picked.add(photo))
-        let image = try layer(in: view)
+        let image = try layer(in: view, showing: photo)
         XCTAssertEqual(image.contentsGravity, .resizeAspect)
         XCTAssertFalse(image.masksToBounds)
         XCTAssertFalse(try photoCoversTop(of: view))
 
         view.runtime.set("mode", .string("fill"))
         view.updateNow()
-        XCTAssertTrue(try layer(in: view) === image)
+        XCTAssertTrue(try layer(in: view, showing: photo) === image)
         XCTAssertEqual(image.contentsGravity, .resizeAspectFill)
         XCTAssertTrue(image.masksToBounds)
         XCTAssertTrue(try photoCoversTop(of: view))
-        XCTAssertTrue((image.contents as AnyObject) === photo)
 
         view.runtime.set("mode", .string("center"))
         view.updateNow()
@@ -44,7 +43,7 @@ final class HostPhotoContentModeTests: XCTestCase {
     func testSourceThatBakesTransformsReceivesTheModeAndStretchesItsPreparedImage() throws {
         let source = BakedSource(image: try makePhoto())
         let view = try makeView(source, name: "photo:baked")
-        let image = try layer(in: view)
+        let image = try layer(in: view, showing: source.image)
         XCTAssertEqual(source.modes.last, "fit")
         XCTAssertEqual(image.contentsGravity, .resize)
         XCTAssertFalse(image.masksToBounds)
@@ -80,8 +79,12 @@ final class HostPhotoContentModeTests: XCTestCase {
         return view
     }
 
-    private func layer(in view: LoomView) throws -> ImageLayer {
-        try XCTUnwrap(view.element(id: "image")?.renderObject as? ImageLayer)
+    private func layer(in view: LoomView, showing picture: CGImage) throws -> CALayer {
+        func find(_ layer: CALayer) -> CALayer? {
+            if let contents = layer.contents, (contents as AnyObject) === picture { return layer }
+            return (layer.sublayers ?? []).lazy.compactMap(find).first
+        }
+        return try XCTUnwrap(find(try XCTUnwrap(view.rustPage?.shownContent)))
     }
 
     private func photoCoversTop(of view: LoomView) throws -> Bool {

@@ -30,10 +30,6 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
         return CGPoint(x: frame.minX, y: frame.minY)
     }
 
-    private func layer(_ id: String, _ view: LoomView) throws -> CALayer {
-        try XCTUnwrap(view.element(id: id)?.renderObject as? CALayer, id)
-    }
-
     private func native(_ id: String, _ view: LoomView) throws -> CALayer {
         try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: id), id))?.layer, id)
     }
@@ -58,9 +54,9 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
 
     func testReactionChipEmojiStaysOnItsPillWhileTheChipMovesOnItsOwnAnimation() throws {
         let (view, clock) = try host(Self.fixture("hosted-media-chips"), media: { EmptyControl(layerBacked: true, followsOpacity: true, followsMotion: true) })
-        let heart = try layer("chip_heart", view), fire = try layer("chip_fire", view)
+        let heart = try shownLayer(view, "chip_heart"), fire = try shownLayer(view, "chip_fire")
         let heartEmoji = try native("emoji_heart", view), fireEmoji = try native("emoji_fire", view)
-        let pairs = [(heart, heartEmoji), (fire, fireEmoji), (try layer("count_heart", view), heartEmoji), (try layer("count_fire", view), fireEmoji)]
+        let pairs = [(heart, heartEmoji), (fire, fireEmoji), (try shownLayer(view, "count_heart"), heartEmoji), (try shownLayer(view, "count_fire"), fireEmoji)]
 
         let down = try drift(view, clock, pairs: pairs, frames: 30) {
             view.runtime.set("video", .double(60))
@@ -80,7 +76,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
 
     func testCustomEmojiInARowFollowsTheRowSpringWithoutOptingIn() throws {
         let (view, clock) = try host(Self.fixture("hosted-media-rows"), media: { EmptyControl(layerBacked: true) })
-        let row = try layer("row_2", view)
+        let row = try shownLayer(view, "row_2")
         let emoji = try native("emoji_2", view)
         let badge = try native("badge_2", view)
         let settle = try drift(view, clock, pairs: [(row, emoji), (row, badge)], frames: 72) {
@@ -109,7 +105,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
         }.fillWidth().fillHeight()
         """
         let (view, clock) = try host(source, media: { EmptyControl(layerBacked: true) })
-        let drawn = try layer("self", view)
+        let drawn = try shownLayer(view, "self")
         let emoji = try native("self", view)
         func centre(_ layer: CALayer) throws -> CGPoint {
             let root = try XCTUnwrap(view.layer?.presentation())

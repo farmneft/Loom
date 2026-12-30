@@ -297,6 +297,8 @@ extension LoomView {
 
 func layer(_ view: LoomView, _ id: String) throws -> LoomLayer { try XCTUnwrap(view.mountedLayer(id)) }
 
+func shownLayer(_ view: LoomView, _ id: String) throws -> CALayer { try XCTUnwrap(view.rustPage?.layers(id: id).first, id) }
+
 func slot(_ view: LoomView, _ name: String) -> Value {
     view.runtime.value(of: name) ?? .null
 }
