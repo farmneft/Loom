@@ -383,10 +383,6 @@ final class LoomMetalGlassGroup {
         MetalGlassPlan(scene: scene, pad: pad).map(Plan.init)
     }
 
-    static func plan(_ scene: MetalGlassScene, sharing base: Plan) -> Plan {
-        Plan(base.core.sharing(scene))
-    }
-
     func hash(root: CALayer, plan: Plan, skipped: Set<ObjectIdentifier>, into h: inout Hasher) -> Bool {
         guard let owner else { return false }
         return LoomMetalGlassGroup.hashBackdrop(root: root, stop: owner, plan: plan, skipped: skipped, into: &h)
@@ -506,7 +502,7 @@ final class LoomMetalGlassGroup {
             for (st, local, radius) in pressed {
                 let frame = local.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY)
                 let map: (CGPoint) -> CGPoint = { CGPoint(x: frame.minX + $0.x * CGFloat(st.scale), y: frame.minY + $0.y * CGFloat(st.scale)) }
-                if !LoomGlassSegmentedRenderer.glows(st, shape: frame, map: map, scale: st.scale, pipelines: pipelines, cb: cb, out: out, canvas: canvas,
+                if !pipelines.glows(st, shape: frame, map: map, scale: st.scale, cb: cb, out: out, canvas: canvas,
                                                      s: s, gamma: gamma, radius: radius, dark: self.current.first?.look.dark ?? false) { return false }
             }
             return true
@@ -1025,7 +1021,7 @@ struct LoomMetalGlassWeak {
     init(_ g: LoomMetalGlass) { glass = g }
 }
 
-typealias LoomMetalGlassBoard = LoomGlassBoard<LoomMetalGlassGroup, LoomGlassSegmentedControl>
+typealias LoomMetalGlassBoard = LoomGlassBoard<LoomMetalGlassGroup>
 
 extension LoomMetalGlassGroup: LoomGlassBoardMember {
     var isMounted: Bool { owner != nil && !current.isEmpty }
@@ -1038,16 +1034,6 @@ extension LoomMetalGlassGroup: LoomGlassBoardMember {
             changed = true
         }
         return changed
-    }
-}
-
-extension LoomGlassSegmentedControl: LoomGlassBoardMember {
-    var isMounted: Bool { host?.superlayer != nil }
-
-    func follow(keyWindow: Bool) -> Bool {
-        guard key != keyWindow else { return false }
-        key = keyWindow
-        return true
     }
 }
 
@@ -1478,27 +1464,19 @@ final class LoomMetalGlassPipelines {
         return cb.makeRenderCommandEncoder(descriptor: rp)
     }
 
-    func render(_ plan: LoomMetalGlassGroup.Plan, backdrop: MTLTexture, overlay: MTLTexture?, keepComposite: Bool, into target: MTLTexture? = nil,
-                press: [GlassProgramPress] = [], content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil, rimmed: (() -> MTLTexture?)? = nil,
-                finish finishing: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil, lensed: (MTLTexture, CGRect)? = nil, buffer: LoomMetalGlassBuffer? = nil, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
+    func render(_ plan: LoomMetalGlassGroup.Plan, backdrop: MTLTexture, overlay: MTLTexture?, keepComposite: Bool,
+                press: [GlassProgramPress] = [], content: ((MTLCommandBuffer, MTLTexture) -> Bool)? = nil,
+                lensed: (MTLTexture, CGRect)? = nil, buffer: LoomMetalGlassBuffer? = nil, completion: ((Bool, Double) -> Void)? = nil) -> MTLTexture? {
         guard let cb = buffer?.commandBuffer ?? queue.makeCommandBuffer() else { return nil }
         let W = backdrop.width, H = backdrop.height
-        let merged = target == nil && content == nil && finishing == nil && lensed == nil && merges(plan) ? overlay.map { Overlay(target: $0, backdrop: backdrop, keep: Self.keep(plan)) } : nil
-        guard let out = target ?? (keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite", W, H, .bgra8Unorm, memoryless: merged != nil)),
+        let merged = content == nil && lensed == nil && merges(plan) ? overlay.map { Overlay(target: $0, backdrop: backdrop, keep: Self.keep(plan)) } : nil
+        guard let out = keepComposite ? device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(W, H)) : cached("composite", W, H, .bgra8Unorm, memoryless: merged != nil),
               merged != nil || copy(cb, from: backdrop, to: out) else { return nil }
-        func draw(_ parts: GlassProgramParts, _ press: [GlassProgramPress] = [], onto out: MTLTexture, beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
-            drawsGPUI(plan, over: out, commandBuffer: cb) { self.program($0, plan: plan, press: press, lensed: lensed, parts: parts) }
-                || encode(plan, source: backdrop, out: out, commandBuffer: cb, content: lensed, parts: parts, beforeRim: beforeRim)
-        }
         if let merged {
             guard encode(plan, source: backdrop, out: out, commandBuffer: cb, merged: merged) else { return nil }
-        } else if let finishing {
-            let saved = gcOrigin
-            gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(plan.root.scale)]
-            defer { gcOrigin = saved }
-            guard draw([.body, .fringe], onto: out), content?(cb, out) ?? true, draw(.rim, onto: out), rimmed?().map({ draw(.rim, onto: $0) }) ?? true, finishing(cb, out) else { return nil }
         } else {
-            guard draw(.whole, press, onto: out, beforeRim: content.map { c in { c($0, out) } }) else { return nil }
+            guard drawsGPUI(plan, over: out, commandBuffer: cb, build: { self.program($0, plan: plan, press: press, lensed: lensed) })
+                    || encode(plan, source: backdrop, out: out, commandBuffer: cb, content: lensed, beforeRim: content.map { c in { c($0, out) } }) else { return nil }
         }
         if merged == nil, let overlay, !diff(cb, composite: out, backdrop: backdrop, into: overlay, keep: Self.keep(plan)) { return nil }
         if let buffer, let completion {
@@ -1628,7 +1606,7 @@ final class LoomMetalGlassPipelines {
     }
 
     func encode(_ plan: LoomMetalGlassGroup.Plan, source: MTLTexture, out: MTLTexture, commandBuffer cb: MTLCommandBuffer,
-                foregroundAspect: Double? = nil, layerOpacity: Double? = nil, content: (MTLTexture, CGRect)? = nil, parts: GlassProgramParts = .whole,
+                foregroundAspect: Double? = nil, layerOpacity: Double? = nil, content: (MTLTexture, CGRect)? = nil,
                 merged: Overlay? = nil, beforeRim: ((MTLCommandBuffer) -> Bool)? = nil) -> Bool {
         let scene = plan.scene
         guard scene.renderOptions.drawGlass, !scene.elements.isEmpty else { return beforeRim?(cb) ?? true }
@@ -1643,7 +1621,7 @@ final class LoomMetalGlassPipelines {
             guard let o = layerOpacity, let b = layerBefore else { return true }
             return controlPass(cb, out, "gc_mix_frag", canvas: CGSize(width: W, height: H), params: [Float(o)], texture: b)
         }
-        if let o = layerOpacity, o < 1, content == nil, parts == .whole, plan.sdfPath == nil, plan.sdfGroup.isEmpty {
+        if let o = layerOpacity, o < 1, content == nil, plan.sdfPath == nil, plan.sdfGroup.isEmpty {
             return encodeGroup(plan, source: source, out: out, commandBuffer: cb, foregroundAspect: foregroundAspect, opacity: o, beforeRim: beforeRim)
         }
         let saved = gcOrigin
@@ -1685,11 +1663,9 @@ final class LoomMetalGlassPipelines {
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             return true
         }
-        if parts.contains(.body) {
-            guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), open(), draw(frag("glass_frag"), nil, blend: true, texture: pyr) else { return false }
-            if !fetches { end() }
-            guard close() else { return false }
-        }
+        guard let pyr = buildPyramid(plan, source: source, commandBuffer: cb), open(), draw(frag("glass_frag"), nil, blend: true, texture: pyr) else { return false }
+        if !fetches { end() }
+        guard close() else { return false }
         func stage(_ fragment: String, _ params: [Float]) -> Bool {
             if fetches { return draw(fragment + "_merged", params, blend: false, texture: nil) }
             guard let copy = snapshot(cb, out, role: "snapshot"), draw(fragment, params, blend: false, texture: copy) else { return false }
@@ -1703,8 +1679,8 @@ final class LoomMetalGlassPipelines {
             return true
         }
         let gamma = scene.renderOptions.targetGamma
-        if parts.contains(.body), let t = scene.tint, !stage(frag("tint_frag"), MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true)) { return false }
-        if parts.contains(.body), let f = scene.contentFill, plan.lit == nil || !textured {
+        if let t = scene.tint, !stage(frag("tint_frag"), MetalGlassTintPacker.pack(t, gamma: gamma, offscreen8: true)) { return false }
+        if let f = scene.contentFill, plan.lit == nil || !textured {
             let whole = u
             if let lit = plan.lit {
                 var pressed = plan.shader
@@ -1714,11 +1690,11 @@ final class LoomMetalGlassPipelines {
             defer { u = whole }
             guard stage(frag("tint_frag"), MetalGlassTintPacker.pack(f, gamma: gamma)) else { return false }
         }
-        if parts.contains(.fringe), let f = scene.foreground, let (tex, rect) = content {
+        if let f = scene.foreground, let (tex, rect) = content {
             let fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: tex.width, height: tex.height,
                                                      content: rect.offsetBy(dx: plan.canvas.minX, dy: plan.canvas.minY))
             if !refract("foreground_frag_sdf", fp, source: tex) { return false }
-        } else if parts.contains(.fringe), let f = scene.foreground {
+        } else if let f = scene.foreground {
             let fp = MetalGlassForegroundPacker.pack(f, scale: scene.scale, width: RW, height: RH, aspect: foregroundAspect)
             if !open() || !refract(frag("foreground_frag"), fp) || !close() { return false }
         }
@@ -1726,7 +1702,7 @@ final class LoomMetalGlassPipelines {
             end()
             if !beforeRim(cb) { return false }
         }
-        if parts.contains(.rim), let rim = scene.rimValues(), !open() || !stage(frag("rim_frag"), rim) || !close() { return false }
+        if let rim = scene.rimValues(), !open() || !stage(frag("rim_frag"), rim) || !close() { return false }
         guard let merged else { return true }
         guard let state = pipeline("gc_vert", Self.changes(merged.keep) + "_merged", out.pixelFormat, blend: false, overlay: merged.target.pixelFormat, writesOverlay: true), let enc = encoder else { return false }
         let c = gcC(CGSize(width: W, height: H))
@@ -2101,12 +2077,6 @@ extension LoomMetalGlassHost {
         still ? .of(LoomMetalGlass.workingSpace) : .shown(windowColorSpace)
     }
 
-    func drawMetalControl(_ c: LoomGlassSegmentedControl?) {
-        guard #available(macOS 10.14, *), let c, !LoomMetalGlass.stills else { return }
-        _ = c.draw(root: LoomMetalGlassLayer.captureRoot(for: root), scale: scale, background: theme.color(nil, default: "background"), space: metalGlassSpace(still: false),
-                   skipped: metalGlassSkipped(), still: false)
-    }
-
     @discardableResult
     func drawMetalGlass(still: Bool, waits: Bool = false) -> Int {
         guard #available(macOS 10.14, *), !metalGlass.isEmpty else { return 0 }
@@ -2127,8 +2097,6 @@ extension LoomMetalGlassHost {
         }, commit: {
             batch?.buffer.commit()
             stack?.buffer.commit()
-        }, control: {
-            $0.draw(root: root, scale: scale, background: background, space: space, skipped: skipped, still: still)
         })
         metalGlass.record(drawn: drawn, seconds: CACurrentMediaTime() - start)
         return drawn
@@ -2160,12 +2128,12 @@ extension LoomMetalGlassPipelines {
         return GlassProgramDrawing.draw(frame: frame, build: build, encode: { gpui.encode($0, over: out, commandBuffer: commandBuffer) }, missed: gpui.missed)
     }
 
-    private func program(_ builder: GlassProgramBuilder, plan: LoomMetalGlassGroup.Plan, press: [GlassProgramPress], lensed: (MTLTexture, CGRect)?, parts: GlassProgramParts) -> Bool {
+    private func program(_ builder: GlassProgramBuilder, plan: LoomMetalGlassGroup.Plan, press: [GlassProgramPress], lensed: (MTLTexture, CGRect)?) -> Bool {
         guard let shape = GlassProgramDrawing.shape(path: plan.sdfPath, rect: plan.sdfRect, dark: plan.sdfDark,
                                                    group: plan.sdfGroup, smoothness: plan.sdfSmoothness, clamp: plan.sdfClamp,
                                                    outline: { GlassProgramOutline($0, rect: $1, scale: plan.scene.scale) }) else { return false }
         var content: GlassProgramContent?
-        if parts.contains(.fringe), let (texture, rect) = lensed {
+        if let (texture, rect) = lensed {
             guard let copy = device.makeTexture(descriptor: Self.surfaceDescriptor(texture.width, texture.height)), let cb = queue.makeCommandBuffer(),
                   self.copy(cb, from: texture, to: copy) else { return false }
             finish(cb)
@@ -2173,51 +2141,17 @@ extension LoomMetalGlassPipelines {
                   let pixels = GlassProgramContent(bgra: data, width: texture.width, height: texture.height, bytesPerRow: image.bytesPerRow, rect: rect) else { return false }
             content = pixels
         }
-        var glass = GlassProgramGlass(plan: plan.core, shape: shape, content: content, press: press, parts: parts)
+        var glass = GlassProgramGlass(plan: plan.core, shape: shape, content: content, press: press)
         glass.lit = plan.lit
         glass.outlineBlur = plan.sdfBlur
         return builder.glass(glass)
     }
 }
 
-final class LoomGlassLabelTextures {
-    private var cache: [String: MTLTexture] = [:]
-
-    func texture(_ place: LoomGlassLabelPlacement, device: MTLDevice, draw: () -> CGContext?) -> MTLTexture? {
-        if let kept = cache[place.key] { return kept }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: place.width, height: place.height, mipmapped: false)
-        descriptor.usage = [.shaderRead]
-        descriptor.storageMode = .shared
-        guard let context = draw(), let data = context.data, let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.replace(region: MTLRegionMake2D(0, 0, place.width, place.height), mipmapLevel: 0, withBytes: data, bytesPerRow: context.bytesPerRow)
-        if cache.count > 256 { cache.removeAll() }
-        cache[place.key] = texture
-        return texture
-    }
-}
-
 @available(macOS 10.14, *)
 extension LoomMetalGlassPipelines {
-    func clipped(_ cb: MTLCommandBuffer, _ out: MTLTexture, plan: LoomMetalGlassGroup.Plan, scene: MetalGlassScene? = nil) -> MTLTexture? {
-        guard let src = snapshot(cb, out, role: "control.clipsrc"), let dst = cached("control.clipped", out.width, out.height, out.pixelFormat),
-              let state = pipeline("canvas_vert", "gc_clip_frag", out.pixelFormat, blend: false) else { return nil }
-        let u = MetalGlassPacker.pack(scene: scene ?? plan.shader, capture: plan.pyramid.geometry)
-        let rp = MTLRenderPassDescriptor()
-        rp.colorAttachments[0].texture = dst
-        rp.colorAttachments[0].loadAction = .dontCare
-        rp.colorAttachments[0].storeAction = .store
-        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return nil }
-        enc.setRenderPipelineState(state)
-        enc.setVertexBytes(u, length: u.count * 4, index: 1)
-        enc.setFragmentBytes(u, length: u.count * 4, index: 1)
-        enc.setFragmentTexture(src, index: 0)
-        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        enc.endEncoding()
-        return dst
-    }
-
-    func controlPass(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ fragment: String, canvas: CGSize, params: [Float], texture: MTLTexture?,
-                     texture1: MTLTexture? = nil, uniforms: [Float]? = nil, clears: Bool = false) -> Bool {
+    func controlPass(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ fragment: String, canvas: CGSize, params: [Float], texture: MTLTexture? = nil,
+                     below: MTLTexture? = nil, clears: Bool = false) -> Bool {
         let replacement = framebufferFetch ? nil : MetalGlassFetchFree.replacement(for: fragment)
         var fb: MTLTexture?
         if replacement != nil {
@@ -2235,21 +2169,27 @@ extension LoomMetalGlassPipelines {
         let c = gcC(canvas)
         enc.setVertexBytes(c, length: c.count * 4, index: 1)
         enc.setFragmentBytes(params, length: params.count * 4, index: 2)
-        if let uniforms { enc.setFragmentBytes(uniforms, length: uniforms.count * 4, index: 3) }
         if let texture { enc.setFragmentTexture(texture, index: 0) }
-        if let texture1 { enc.setFragmentTexture(texture1, index: 1) }
+        if let below { enc.setFragmentTexture(below, index: 1) }
         if let fb { enc.setFragmentTexture(fb, index: 6) }
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
         return true
     }
 
-    func vibrant(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ v: MetalGlassVibrant, mask: MTLTexture? = nil, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
+    func vibrant(_ cb: MTLCommandBuffer, _ out: MTLTexture, _ v: MetalGlassVibrant, canvas: CGSize, scale: Double, gamma: Double) -> Bool {
         let p = v.parameters(canvas: canvas, scale: scale, gamma: gamma)
-        guard v.glow, !v.direct else { return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p, texture: mask) }
+        guard v.glow, !v.direct else { return controlPass(cb, out, "gc_vibrant_frag", canvas: canvas, params: p) }
         guard let snap = snapshot(cb, out, role: "control.glowsnap"), let off = cached("control.glowoff", out.width, out.height, out.pixelFormat),
-              controlPass(cb, off, "gc_vibrant_off_frag", canvas: canvas, params: p, texture: mask, texture1: snap, clears: true) else { return false }
+              controlPass(cb, off, "gc_vibrant_off_frag", canvas: canvas, params: p, below: snap, clears: true) else { return false }
         return overPass(cb, out, "gc_over_frag", canvas: canvas, params: [], texture: off)
+    }
+
+    func glows(_ g: MetalGlassPress.State, shape pr: CGRect, map: (CGPoint) -> CGPoint, scale fs: Double,
+               cb: MTLCommandBuffer, out: MTLTexture, canvas: CGSize, s: Double, gamma: Double, radius: Double? = nil, dark: Bool = false) -> Bool {
+        MetalGlassVibrant.glows(g, shape: pr, map: map, scale: fs, radius: radius, dark: dark).allSatisfy {
+            vibrant(cb, out, $0, canvas: canvas, scale: s, gamma: gamma)
+        }
     }
 
     func renderControl(_ plan: LoomMetalGlassGroup.Plan, backdrop: MTLTexture, overlay: MTLTexture?, keep: [Float]? = nil, keepComposite: Bool,
@@ -2260,127 +2200,6 @@ extension LoomMetalGlassPipelines {
               copy(cb, from: backdrop, to: out), content(cb, out) else { return nil }
         if let overlay, !diff(cb, composite: out, backdrop: backdrop, into: overlay, keep: keep) { return nil }
         return finish(cb, out, completion)
-    }
-}
-
-@available(macOS 10.14, *)
-extension LoomGlassSegmentedRenderer {
-    func encode(_ f: GlassProgramSegmented, plan: LoomMetalGlassGroup.Plan, pipelines: LoomMetalGlassPipelines, source: MTLTexture,
-                out: MTLTexture, commandBuffer cb: MTLCommandBuffer) -> Bool {
-        let scale = plan.scene.scale, gamma = plan.scene.renderOptions.targetGamma
-        let canvas = CGSize(width: plan.root.canvas[0], height: plan.root.canvas[1])
-        let places = labels.placements(f, scale: scale)
-        let passes = GlassSegmentedPasses(f, root: plan.root, labels: places.map { $0?.rect })
-        let saved = pipelines.gcOrigin
-        pipelines.gcOrigin = [Float(plan.originPixels[0]), Float(plan.originPixels[1]), Float(scale)]
-        defer { pipelines.gcOrigin = saved }
-        func draw(_ pass: GlassSegmentedPasses.Pass, _ cb: MTLCommandBuffer) -> Bool {
-            switch pass {
-            case let .displacement(displacement):
-                guard let clip = pipelines.clipped(cb, out, plan: plan), let snap = pipelines.snapshot(cb, out, role: "control.snap") else { return false }
-                var scene = displacement.scene
-                scene.originPx = [Double(plan.originPixels[0]), Double(plan.originPixels[1])]
-                return pipelines.controlPass(cb, out, "gc_displace_native_frag", canvas: canvas, params: displacement.parameters(scale: scale), texture: snap,
-                                             texture1: clip, uniforms: MetalGlassPacker.pack(scene: scene, capture: plan.pyramid.geometry))
-            case let .vibrant(vibrant, label):
-                guard let label, let place = places[label] else { return pipelines.vibrant(cb, out, vibrant, canvas: canvas, scale: scale, gamma: gamma) }
-                let mask = textures.texture(place, device: pipelines.device) { labels.draw(f.layout.labels[label], at: place, scale: scale, light: f.dark) }
-                return mask == nil || pipelines.vibrant(cb, out, vibrant, mask: mask, canvas: canvas, scale: scale, gamma: gamma)
-            }
-        }
-        guard pipelines.encode(plan, source: source, out: out, commandBuffer: cb, beforeRim: { cb in passes.platter.allSatisfy { draw($0, cb) } }),
-              passes.clones.allSatisfy({ draw($0, cb) }) else { return false }
-        guard let lens = passes.lens else { return true }
-        let flex = f.state.platter.scale
-        var base = plan
-        base.canvas = CGRect(x: plan.canvas.minX / flex, y: plan.canvas.minY / flex, width: plan.canvas.width / flex, height: plan.canvas.height / flex)
-        return pipelines.encode(LoomMetalGlassGroup.plan(lens.scene, sharing: base), source: out, out: out, commandBuffer: cb,
-                                foregroundAspect: lens.foregroundAspect, layerOpacity: lens.opacity)
-    }
-
-    static func glows(_ g: MetalGlassPress.State, shape pr: CGRect, map: (CGPoint) -> CGPoint, scale fs: Double, pipelines: LoomMetalGlassPipelines,
-                      cb: MTLCommandBuffer, out: MTLTexture, canvas: CGSize, s: Double, gamma: Double, radius: Double? = nil, dark: Bool = false) -> Bool {
-        MetalGlassVibrant.glows(g, shape: pr, map: map, scale: fs, radius: radius, dark: dark).allSatisfy {
-            pipelines.vibrant(cb, out, $0, canvas: canvas, scale: s, gamma: gamma)
-        }
-    }
-}
-
-extension LoomGlassSegmentedControl {
-    @available(macOS 10.14, *)
-    func draw(root: LoomHostLayer, scale: CGFloat, background: CGColor, space: LoomMetalGlassSpace, skipped: Set<ObjectIdentifier>, still: Bool) -> Bool {
-        guard let pipelines = LoomMetalGlassPipelines.shared, let root = root.appKitLayer, let host, host.superlayer != nil, !host.isHidden else {
-            output.contents = nil
-            return false
-        }
-        let area = LoomMetalGlassGroup.rootFrame(host, in: root, live: !still)
-        guard area.width >= 1, area.height >= 1 else {
-            output.contents = nil
-            return false
-        }
-        let t = still ? (LoomMetalGlass.clock?() ?? LoomHostClock.now + 10) : modelTime()
-        let f = input.frame(at: t, in: area)
-        let canvas = [Double(root.bounds.width), Double(root.bounds.height)]
-        guard let (plan, _) = LoomGlassSegmentedRenderer.shared.plan(f, canvas: canvas, scale: Double(scale), gamma: space.gamma) else { return false }
-        var h = Hasher()
-        let active = LoomMetalGlassGroup.hashBackdrop(root: root, stop: host, plan: plan, skipped: skipped, into: &h)
-        h.combine(space.name)
-        h.combine(plan.scene)
-        h.combine(f.picture)
-        let sig = h.finalize()
-        let place = { (control: LoomGlassSegmentedControl, live: Bool) in
-            guard let host = control.host else { return }
-            if live, let p = host.presentation(), let r = root.presentation() {
-                control.place(p.convert(plan.canvas, from: r), on: host, scale: scale)
-            } else {
-                control.place(host.convert(plan.canvas, from: root), on: host, scale: scale)
-            }
-        }
-        switch pacing.step(signature: sig, isStill: still, isActive: active, hasOutput: output.contents != nil) {
-        case .reuse:
-            place(self, true)
-            return false
-        case .wait: return false
-        case .draw: break
-        }
-        let start = LoomHostClock.now
-        let limit = LoomLayerCopyLimit(stop: host, skipped: skipped, clip: plan.canvas)
-        guard let copy = LoomLayerCopy(root, presentation: !still, limit: limit),
-              let backdrop = pipelines.capture(copy, origin: plan.canvas.origin, width: plan.width, height: plan.height, scale: scale,
-                                               background: background, space: space.cgSpace, owner: self) else { return false }
-        lastCopiedLayers = limit.copied
-        guard let target = targets.texture(for: plan, on: pipelines.device, space: space, resetOnResize: false) else { return false }
-        let renderer = LoomGlassSegmentedRenderer.shared
-        let content: (MTLCommandBuffer, MTLTexture) -> Bool = { cb, out in
-            pipelines.drawsGPUI(plan, over: out, commandBuffer: cb) { renderer.program($0, frame: f, plan: plan) }
-                || renderer.encode(f, plan: plan, pipelines: pipelines, source: backdrop, out: out, commandBuffer: cb)
-        }
-        pacing.begin(signature: sig)
-        if still {
-            guard let composite = pipelines.renderControl(plan, backdrop: backdrop, overlay: nil, keepComposite: true, content: content) else { return false }
-            let image = LoomShaders.readBack(composite)
-            output.contents = space.name == LoomMetalGlassSpace.sRGB.name ? image : image?.copy(colorSpace: space.cgSpace)
-        } else {
-            let rendered = targets.advance()
-            pacing.submit()
-            guard pipelines.renderControl(plan, backdrop: backdrop, overlay: target, keepComposite: false, content: content, completion: { [weak self] ok, seconds in
-                guard let self else { return }
-                self.pacing.complete()
-                self.lastGPUSeconds = seconds
-                guard ok, self.host != nil else { return }
-                LoomLayerTransaction.still {
-                    rendered.present(on: self.output)
-                    place(self, true)
-                }
-            }) != nil else {
-                pacing.complete()
-                return false
-            }
-        }
-        pacing.finish()
-        lastSeconds = LoomHostClock.now - start
-        if still { place(self, false) }
-        return true
     }
 }
 

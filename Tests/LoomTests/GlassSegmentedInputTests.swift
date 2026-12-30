@@ -118,4 +118,28 @@ final class GlassSegmentedInputTests: XCTestCase {
         XCTAssertTrue(input.hover(at: nil))
         XCTAssertFalse(input.hover(at: nil))
     }
+
+    func testATapOnTheSelectedTitleLeavesItToTheValue() {
+        let input = input()
+        input.press(at: middle(input, 0))
+        XCTAssertEqual(input.release(at: middle(input, 0)), 0)
+        for selected in [1, 0] {
+            XCTAssertTrue(follow(input, selected))
+            XCTAssertEqual(input.model.selected, selected)
+        }
+    }
+
+    func testPointsAreMeasuredFromTheCentredControl() {
+        let input = input()
+        let control = input.model.layout.controlSize
+        let host = CGSize(width: control.width + 20, height: control.height + 10)
+        XCTAssertEqual(input.localPoint(CGPoint(x: 30, y: 9), hostSize: host), CGPoint(x: 20, y: 4))
+        XCTAssertEqual(input.origin(in: CGRect(origin: CGPoint(x: 5, y: 6), size: host)), CGPoint(x: 15, y: 11))
+        input.origin = CGPoint(x: 10, y: 5)
+        let second = input.pillFrames()[1]
+        XCTAssertEqual(input.index(at: CGPoint(x: second.midX, y: second.midY)), 1)
+        input.press(at: CGPoint(x: second.midX, y: second.midY))
+        XCTAssertNil(input.release(at: nil))
+        XCTAssertFalse(input.model.pressing)
+    }
 }

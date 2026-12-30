@@ -115,6 +115,21 @@ final class MetalGlassPassTests: XCTestCase {
         XCTAssertEqual(kinds, ["tint", "fill", "rim", "outline", "group"])
     }
 
+    func testTheLensWithoutFramebufferFetchMatchesTheFetchPath() throws {
+        let rect = CGRect(x: 60, y: 50, width: 90, height: 30), canvas = [300.0, 160]
+        let lens = try XCTUnwrap(MetalGlassControlScenes.lens(frame: rect, canvas: canvas, scale: 2))
+        let plan = try XCTUnwrap(LoomMetalGlassGroup.plan(lens, pad: 4)), backdrop = try self.backdrop(plan, seed: 1)
+        func shot(fetchFree: Bool) throws -> Data {
+            LoomMetalGlassPipelines.forceFetchFree = fetchFree
+            let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: 2, progress: 0.5, dark: false)
+            return try bytes(XCTUnwrap(pipelines.renderControl(plan, backdrop: backdrop, overlay: nil, keepComposite: true, content: content)))
+        }
+        let a = try shot(fetchFree: false), b = try shot(fetchFree: true)
+        XCTAssertNotEqual(a, try bytes(backdrop))
+        XCTAssertEqual(a.count, b.count)
+        XCTAssertLessThanOrEqual(zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 0, 1)
+    }
+
     func testOnePassKeepsNoCopyOfThePictureInMemory() throws {
         guard pipelines.deviceFetches, let plan = try (0..<48).lazy.map({ try self.plan($0) }).first(where: { $0.scene.tint != nil && $0.scene.rimValues() != nil }) else { throw XCTSkip("the GPU does not read the framebuffer") }
         let backdrop = try self.backdrop(plan, seed: 1), (_, overlay) = try XCTUnwrap(LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height))

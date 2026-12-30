@@ -19,6 +19,29 @@ import XCTest
         var boundaryTargetMatches = 0
     }
 
+    private final class Segments: GlassSegmentedInput {
+        private let frames: LoomScreenFrames
+
+        init(frames: LoomScreenFrames) {
+            self.frames = frames
+            super.init(layout: LoomGlassSegmentedText.layout(["One", "Two", "Three"], size: .extraLarge), selected: 0)
+        }
+
+        func modelTime() -> Double {
+            model.frameGrid = frames.frameGrid
+            return frames.modelTime
+        }
+
+        override func receiptTime() -> Double {
+            model.frameGrid = frames.frameGrid
+            return frames.hostTime()
+        }
+
+        override func move(to index: Int, animated: Bool) {
+            model.setSelected(index, animated: animated, time: receiptTime(), frames: model.latency.animatedSelectionFrames)
+        }
+    }
+
     private let frames = LoomScreenFrames.shared
     private var host = 0.0
     private var log: [Frame] = []
@@ -91,9 +114,9 @@ import XCTest
         return tally
     }
 
-    private func segments() throws -> (LoomGlassSegmentedControl, NSWindow) {
+    private func segments() throws -> (Segments, NSWindow) {
         let (_, window) = try mount("Rect().frame(width: 420, height: 160)")
-        return (LoomGlassSegmentedControl(labels: ["One", "Two", "Three"], size: .extraLarge, selected: 0), window)
+        return (Segments(frames: frames), window)
     }
 
     private func mount(_ source: String) throws -> (LoomView, NSWindow) {
@@ -104,9 +127,9 @@ import XCTest
         return (view, window)
     }
 
-    private func point(_ c: LoomGlassSegmentedControl, _ i: Int) -> CGPoint { CGPoint(x: c.layout.pillFrames[i].midX, y: 18) }
+    private func point(_ c: Segments, _ i: Int) -> CGPoint { CGPoint(x: c.model.layout.pillFrames[i].midX, y: 18) }
 
-    private func play(_ c: LoomGlassSegmentedControl, _ list: ArraySlice<Frame>, read: (MetalGlassSegmentedLens.State) -> Double) -> [(Frame, Double)] {
+    private func play(_ c: Segments, _ list: ArraySlice<Frame>, read: (MetalGlassSegmentedLens.State) -> Double) -> [(Frame, Double)] {
         list.map { f in
             deliver(f)
             return (f, read(c.model.state(at: c.modelTime())))
@@ -301,7 +324,7 @@ import XCTest
         let drop = play(c, recording[171...300]) { $0.p }
         _ = try score(drop.filter { $0.1 < 1 }, start: recording[171], spring: .drop)
         host = recording[300].timestamp + 0.003
-        let from = c.layout.pillFrames[0].minX, to = c.layout.pillFrames[2].minX
+        let from = c.model.layout.pillFrames[0].minX, to = c.model.layout.pillFrames[2].minX
         c.select(2, animated: true)
         let slide = play(c, recording[301...400]) { Double((to - $0.rect.minX) / (to - from)) }
         _ = try score(slide.filter { $0.1 > 0.02 && $0.1 < 1 }, start: recording[302], spring: .move)
@@ -397,19 +420,6 @@ import XCTest
         XCTAssertEqual(c.model.pressTxTime, down + c.model.latency.press)
         XCTAssertEqual(c.model.state(at: c.modelTime()).p, 1, accuracy: 1e-3)
         XCTAssertEqual(last, 1, accuracy: 1e-3)
-    }
-
-    func testTheToolClockWinsOverTheScreenFrames() throws {
-        let recording = try recorded()
-        let (c, window) = try segments()
-        defer { window.close() }
-        recording[0...8].forEach(deliver)
-        XCTAssertEqual(c.modelTime(), recording[8].target)
-        LoomMetalGlass.clock = { 42 }
-        defer { LoomMetalGlass.clock = nil }
-        XCTAssertEqual(c.modelTime(), 42)
-        XCTAssertEqual(c.input.receiptTime(), 42)
-        XCTAssertNil(c.model.frameGrid)
     }
 
     func testARepeatedOrEarlierTargetReplacesTheHistoryAndItStaysBounded() {
