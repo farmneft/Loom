@@ -238,7 +238,7 @@ jobs:
       - name: Unpack native libraries
         if: steps.native.outputs.cache-hit == 'true'
         run: |
-          tar -xf "$NATIVE/native.tar"
+          tar --exclude '.github' -xf "$NATIVE/native.tar"  # the packed copy of these scripts is older
           python3 scripts/prepare-telegram-api.py
           python3 scripts/prepare-flat-serialization.py
           python3 scripts/prepare-lean-sync-core.py
