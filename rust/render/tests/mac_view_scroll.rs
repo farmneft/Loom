@@ -361,3 +361,119 @@ fn texts(screen: &Screen) -> Vec<Frame> {
     }
     frames
 }
+
+// DeclaredRowSlideTests
+const THREAD: &str = r#"
+state rows = []
+state selecting = false
+ScrollView(anchor: .bottom) {
+    List(spacing: 0) {
+        for row in rows key row.id {
+            HStack(spacing: 0) {
+                Rect().fill(.accent).frame(width: selecting ? 44 : 0, height: 22)
+                Rect().fill(.accent).frame(width: 120, height: row.height).animation(.snappy).id("part-\(row.id)")
+                Spacer()
+            }.fillWidth()
+        }
+    }
+}.grow().id("thread")
+"#;
+
+fn thread() -> Screen {
+    let rows: Vec<Input<'static>> = (0..80i64)
+        .map(|i| {
+            let height = if i % 5 == 0 { 210 } else { 24 + i * 37 % 60 };
+            Input::Record(vec![("id", Input::Int(i)), ("height", Input::Double(height as f64))].leak())
+        })
+        .collect();
+    let mut screen = drawing_screen(THREAD, size(300., 400.));
+    screen.set("rows", Input::List(rows.leak()));
+    screen.frame_at(10.);
+    screen
+}
+
+/// The drawn parts: element and left and top edges.
+fn parts(screen: &Screen) -> Vec<(u32, f64, f64)> {
+    let snapshot = screen.page.snapshot().unwrap();
+    let commands = &snapshot.display.drawing().unwrap().commands;
+    let mut found = Vec::new();
+    for (index, command) in commands.iter().enumerate() {
+        let Step::Fill { shell, .. } = command.step else { continue };
+        let mut frame = shell.frame;
+        if frame.width != 120. {
+            continue;
+        }
+        for (at, group) in commands[..index].iter().enumerate() {
+            let Step::Group { effect: Effect::Transform(by), end } = group.step else { continue };
+            if at < index && index < end as usize {
+                frame = Frame { x: by.a * frame.x + by.tx, y: by.d * frame.y + by.ty, width: by.a * frame.width, height: by.d * frame.height };
+            }
+        }
+        found.push((command.element, frame.x, frame.y));
+    }
+    found
+}
+
+/// Scrolls towards older rows and returns the parts that stayed drawn and moved.
+fn shifted(screen: &mut Screen) -> Vec<(u32, f64, f64)> {
+    let before = parts(screen);
+    screen.scroll(at(100., 200.), 0., 90., true);
+    screen.frame_at(screen.now);
+    parts(screen).into_iter().filter(|&(element, _, y)| before.iter().any(|&(old, _, was)| old == element && was != y)).collect()
+}
+
+// testARowThatOnlyFollowsItsListStartsNoSlide
+#[test]
+fn a_row_that_only_follows_its_list_starts_no_slide() {
+    let mut screen = thread();
+    let mut followed = 0;
+    for _ in 0..20 {
+        for (_, x, _) in shifted(&mut screen) {
+            followed += 1;
+            assert_eq!(x, 0.);
+        }
+    }
+    assert!(followed > 0);
+}
+
+// testARunningSlideContinuesWhileTheListShifts
+#[test]
+fn a_running_slide_continues_while_the_list_shifts() {
+    let mut screen = thread();
+    screen.set("selecting", Input::Bool(true));
+    screen.frame_at(screen.now);
+    let first = parts(&screen);
+    assert!(!first.is_empty() && first.iter().all(|&(_, x, _)| x.abs() < 1e-6), "the slide starts 44 to the left: {first:?}");
+    screen.frame_at(screen.now + 0.05);
+    let under_way = parts(&screen)[0].1;
+    assert!(under_way > 0. && under_way < 44., "{under_way}");
+    let mut continued = 0;
+    for _ in 0..3 {
+        for (_, x, _) in shifted(&mut screen) {
+            if x != 44. {
+                continued += 1;
+                assert!(x >= under_way - 1e-6 && x < 44., "{x} {under_way}");
+            }
+        }
+    }
+    assert!(continued > 0);
+}
+
+// testARowThatMovesInItsListSlidesFromWhereItWasShown
+#[test]
+fn a_row_that_moves_in_its_list_slides_from_where_it_was_shown() {
+    let mut screen = thread();
+    let start = parts(&screen);
+    screen.set("selecting", Input::Bool(true));
+    screen.frame_at(screen.now);
+    screen.set("selecting", Input::Bool(false));
+    screen.frame_at(screen.now);
+    for (element, x, y) in parts(&screen) {
+        assert!((0. ..=44.).contains(&x), "{x}");
+        if let Some(&(_, _, was)) = start.iter().find(|&&(old, ..)| old == element) {
+            assert!((y - was).abs() < 0.001);
+        }
+    }
+    screen.frame_at(screen.now + 5.);
+    assert!(parts(&screen).iter().all(|&(_, x, _)| x.abs() < 1e-6));
+}
