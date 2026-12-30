@@ -357,11 +357,25 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     *reason = Reason::Stale;
                     super::interaction::focus_key(live, identity, key, repeats)?;
                 }
+                [Input::Text("pointer"), Input::List(event), _, _, _, now, ..] if matches!(event, [Input::Int(26..=28), ..]) => {
+                    let tail = super::swipes::input(live, event, number(now)?)?;
+                    pointer_result = Some((true, 0, String::new(), None, Some(tail), None, None));
+                }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
+                    'press: {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
                     let (parts, missed) = match list(event)? {
                         [parts @ .., Input::List(ids)] if matches!(parts, [Input::Int(0), ..]) => (parts, super::interaction::missed_layers(ids)?),
                         parts => (parts, Vec::new()),
+                    };
+                    // While a field has its keyboard, the host gives the page a press on the open row only.
+                    let press;
+                    let (parts, only_row, slide) = match *parts {
+                        [Input::Int(29), x, y, clicks, scroll, distance] => {
+                            press = [Input::Int(0), x, y, clicks];
+                            (&press[..], true, super::interaction::slide(scroll, distance)?)
+                        }
+                        _ => (parts, false, None),
                     };
                     let mut policy = None;
                     let mut fired = false;
@@ -376,6 +390,17 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         }
                         _ => super::interaction::control(Input::List(parts))?,
                     };
+                    let on_row = match event {
+                        Control::ClickPress { point, .. } => {
+                            let slide = slide.map(|(instance, distance)| loom_runtime::page::Scroll { instance, distance });
+                            live.page.lies_on_open_row(point, slide).ok()?
+                        }
+                        _ => false,
+                    };
+                    if only_row && !on_row {
+                        pointer_result = Some((false, 0, String::new(), None, None, None, None));
+                        break 'press;
+                    }
                     restore_missed = !missed.is_empty();
                     live.page.miss_layers(missed);
                     if live.page.checks_window() {
@@ -427,7 +452,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     let modifiers = integer(mods)?;
                     let window = Point { x: number(wx)?, y: number(wy)? };
-                    let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
+                    let allows_focus = match event { Control::ClickPress { point, .. } => !on_row && !live.page.declines_focus_at(point).ok()?, _ => false };
                     let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
@@ -521,7 +546,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let monitors = matches!(event, Control::ClickPress { .. } | Control::Release { .. } | Control::CancelPress
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;
-                    let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
+                    let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled || only_row) << 2 | u8::from(selection) << 3
                         | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5
                         | u8::from(held_thumb || live.page.holds_scroll_thumb()) << 7;
                     live.surface = surface;
@@ -536,6 +561,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => String::new(),
                     };
                     pointer_result = Some((changed, flags, cursor, hold, glass, picked, uncovered));
+                    }
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
