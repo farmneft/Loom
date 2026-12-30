@@ -6,6 +6,7 @@ open class LoomSearchFieldBase: LoomSearchEditor {
 
     private var spinnerRun = LoomSpinnerRun()
     private var loomEditor: LoomSearchEditorControl?
+    private var clearZone = CGRect.zero
 
     public var bareInsets: LoomSearchFieldLayout.BareInsets? {
         didSet {
@@ -129,7 +130,7 @@ open class LoomSearchFieldBase: LoomSearchEditor {
         let slides = animated && moves
         let previousX = slides ? (holder.presentation()?.frame.minX ?? holder.frame.minX) : h.minX
         holder.frame = h
-        clear.frame = layout.clearFrame(scale: scale)
+        (clear.frame, clearZone) = layout.clearButton(scale: scale)
         spinner.frame = layout.spinnerFrame
         placeParts()
         if slides {
@@ -242,8 +243,8 @@ open class LoomSearchFieldBase: LoomSearchEditor {
     public override func editorLeaves(for newWindow: LoomHostWindow?) { field?.handleWindowDeparture(to: newWindow) }
 
     public override func mouseDown(at p: CGPoint) {
-        guard let field, isEnabled, !editorOnly else { return }
-        pressedClear = field.model.pressesClear(at: p, in: field.layout, scale: scale)
+        guard field != nil, isEnabled, !editorOnly else { return }
+        pressedClear = !clear.isHidden && clearZone.contains(p)
     }
 
     public override func mouseUp(at p: CGPoint) {

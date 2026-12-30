@@ -100,6 +100,31 @@ final class SearchTests: XCTestCase {
         w.close()
     }
 
+    func testAPressOnTheClearButtonFollowsWhatTheFieldShows() {
+        let (w, v) = make()
+        defer { w.close() }
+        var cancels = 0
+        v.onCancel = { cancels += 1 }
+        func click(_ x: CGFloat) {
+            v.mouseDown(at: CGPoint(x: x, y: 15))
+            v.mouseUp(at: CGPoint(x: x, y: 15))
+        }
+        v.change(state: .focus, animated: false)
+        click(272)
+        XCTAssertEqual(cancels, 0)
+        click(274)
+        XCTAssertEqual(cancels, 1)
+        v.isClearHidden = true
+        click(274)
+        XCTAssertEqual(cancels, 1)
+        v.isClearHidden = false
+        v.setSize(CGSize(width: 200, height: 30), animated: false)
+        click(274)
+        XCTAssertEqual(cancels, 1)
+        click(174)
+        XCTAssertEqual(cancels, 2)
+    }
+
     func testHostPrimaryPointerCanConsumeControlClickBeforeTheDefaultMenu() throws {
         let document = try Document(data: LoomCompiler.compile("""
         Rect().frame(width: 80, height: 30).fill(.text).onMenu { emit("menu") }

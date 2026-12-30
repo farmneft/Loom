@@ -128,10 +128,6 @@ public struct LoomSearchFieldModel: Equatable, Sendable {
     public var showsClear: Bool { loom_search_visibility(flags).clear }
     public var cancellation: Cancellation { loom_search_visibility(flags).clears ? .clear : .close }
 
-    public func pressesClear(at point: CGPoint, in layout: LoomSearchFieldLayout, scale: CGFloat) -> Bool {
-        showsClear && release(at: point, pressedClear: true, isResponder: true, in: layout, scale: scale) == .cancel
-    }
-
     public func release(at point: CGPoint, pressedClear: Bool, isResponder: Bool, in layout: LoomSearchFieldLayout, scale: CGFloat) -> Release {
         Release(rawValue: loom_search_release(flags, point.x, point.y, pressedClear, isResponder, layout.metrics, scale)) ?? .ignore
     }
@@ -189,7 +185,11 @@ public struct LoomSearchFieldLayout: Equatable {
     public var placeholderFrame: CGRect { frames.prompt.searchRect }
     public var inputFrame: CGRect { frames.input.searchRect }
     public var spinnerFrame: CGRect { frames.spinner.searchRect }
-    public func clearFrame(scale: CGFloat) -> CGRect { loom_search_clear(metrics, scale).searchRect }
+    public func clearFrame(scale: CGFloat) -> CGRect { clearButton(scale: scale).frame }
+    public func clearButton(scale: CGFloat) -> (frame: CGRect, zone: CGRect) {
+        let button = loom_search_clear(metrics, scale)
+        return (button.frame.searchRect, button.zone.searchRect)
+    }
 }
 
 private extension LoomControlRect {

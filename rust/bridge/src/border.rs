@@ -8993,6 +8993,10 @@ mod search_field {
         input: ControlRect, spinner: ControlRect, inset: f64,
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    struct Clear { frame: ControlRect, zone: ControlRect }
+
     fn string<T: Default>(text: *const u8, count: usize, work: impl FnOnce(&str) -> T) -> T {
         lend_optional(text, count, |bytes| {
             bytes.and_then(|b| std::str::from_utf8(b).ok()).map(work).unwrap_or_default()
@@ -9046,7 +9050,10 @@ mod search_field {
         };
         fn loom_search_slide(slide:Slide,x:f64,focused:bool,still:bool,time:f64) -> Slide = Slide { offset: 0., ..slide }, slide.moved(x, focused, still, time);
         fn loom_search_outline(solid:bool,index:usize) -> Step = Step { verb: u8::MAX, ..Step::default() }, Step::at(solid, index);
-        fn loom_search_clear(metrics:Metrics,scale:f64) -> ControlRect = ControlRect::default(), metrics.layout().clear(scale).into();
+        fn loom_search_clear(metrics:Metrics,scale:f64) -> Clear = Clear::default(), {
+            let layout = metrics.layout();
+            Clear { frame: layout.clear(scale).into(), zone: layout.clear_zone(scale).into() }
+        };
     }
 
     #[test]

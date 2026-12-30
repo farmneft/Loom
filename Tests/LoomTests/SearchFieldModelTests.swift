@@ -17,13 +17,14 @@ final class SearchFieldModelTests: XCTestCase {
         XCTAssertEqual(layout.inputFrame, CGRect(x: 73, y: 7, width: 235, height: 21))
         XCTAssertEqual(layout.clearFrame(scale: 2).minY, 8.5)
         XCTAssertEqual(layout.clearFrame(scale: 1).minY, 9)
+        XCTAssertEqual(layout.clearButton(scale: 2).zone, layout.clearFrame(scale: 2).insetBy(dx: -4, dy: -4))
         layout.bareInsets = .init(left: 30, right: 24)
         layout.bareInsets?.left = 28
         layout.size.width = 200
         XCTAssertEqual(layout.inputFrame, CGRect(x: 26, y: 7, width: 150, height: 21))
         XCTAssertEqual(original.inputFrame, CGRect(x: 138, y: 7, width: 239, height: 21))
         let point = CGPoint(x: 199, y: 15), field = LoomSearchFieldModel(state: .focus, hasText: true, isBare: true)
-        XCTAssertTrue(field.pressesClear(at: point, in: layout, scale: 2))
+        XCTAssertEqual(layout.clearButton(scale: 2).zone, CGRect(x: 176, y: 0, width: 24, height: 30))
         XCTAssertEqual(field.release(at: point, pressedClear: true, isResponder: false, in: layout, scale: 2), .cancel)
     }
 
