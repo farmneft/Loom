@@ -113,6 +113,12 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertEqual(links.map { $0.accessibilityFrame() }, [text.accessibilityFrame(), text.accessibilityFrame()])
     }
 
+    /// Leaves a drawn view without the page presenter, as one that fell back from it.
+    private func dropPagePresenter(_ view: LoomView) {
+        LoomRustPage.isOn = false
+        view.redrawAll()
+    }
+
     func testASecretIsSpokenOnlyWhereANativeFieldOrNoPresenterReadItBefore() throws {
         let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
         let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
@@ -124,9 +130,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                 Text("").secretText("word")
                 \(extra)
             }
-            """), context: context, frame: frame, trust: .app, rendersInitially: false)
-            LoomRustPage.isOn = presented
+            """), context: context, frame: frame, trust: .app)
             defer { LoomRustPage.isOn = true }
+            if !presented { dropPagePresenter(view) }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.setSecretText(" s3cret ", for: "word")
@@ -307,9 +313,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             Button("Off") { count = count + 1000 }.disabled(true).id("off")
             Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
         }
-        """), frame: frame, trust: .app, rendersInitially: false)
-        LoomRustPage.isOn = false
+        """), frame: frame, trust: .app)
         defer { LoomRustPage.isOn = true }
+        dropPagePresenter(view)
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -499,9 +505,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             Text("Title")
             Button("Open") { taps = taps + 1 }
         }
-        """), frame: frame, trust: .app, rendersInitially: false)
-        LoomRustPage.isOn = false
+        """), frame: frame, trust: .app)
         defer { LoomRustPage.isOn = true }
+        dropPagePresenter(view)
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -523,9 +529,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                 Button { HStack { Text("Row"); Text("Note").focusable(true).id("note") } }
                 Button { HStack { Text("Typed"); TextField("Extra", text: $a).id("typed").frame(width: 80) } }
             }
-            """), frame: frame, trust: .app, rendersInitially: false)
-            LoomRustPage.isOn = presented
+            """), frame: frame, trust: .app)
             defer { LoomRustPage.isOn = true }
+            if !presented { dropPagePresenter(view) }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.updateNow()
