@@ -503,8 +503,7 @@ public final class LoomRustSession {
         precondition(Thread.isMainThread)
         guard !isPreparingLazyRowResource, trust == .app, lazyAllowed, list.isLazy, list.children.isEmpty,
               lazyForEaches.contains(where: { $0 === list }) else { return false }
-        let node = document.nodes[Int(list.node)]
-        guard supportsLazyRowResourceKey(node) else { return false }
+        guard list.rowKeyIsLocal else { return false }
         let resources = lazyRowResources ?? LazyRowResources()
         let id = ObjectIdentifier(list)
         guard resources.bindings[id] == nil else { return false }
@@ -515,23 +514,6 @@ public final class LoomRustSession {
             return false
         }
         return true
-    }
-
-    private func supportsLazyRowResourceKey(_ node: Node) -> Bool {
-        guard let key = node.prop(.key) else { return true }
-        switch key {
-        case .constant: return true
-        case let .expr(index):
-            let item = Int32(node.locals)
-            return document.exprs[Int(index)].code.allSatisfy { instruction in
-                switch instruction {
-                case let .local(slot): return slot == item
-                case .slot, .call, .host, .apply, .each: return false
-                default: return true
-                }
-            }
-        default: return false
-        }
     }
 
     package func tracksLazyRowRemoval(_ root: Element) -> Bool { lazyRowResources?.removals[ObjectIdentifier(root)] != nil }
@@ -575,7 +557,7 @@ public final class LoomRustSession {
 
     private func takeStorage(_ node: Int, kind: NodeKind) -> Element? {
         let index = Int32(node)
-        if document.nodes[node].kind == .forEach, kind == .group, pending.removed.last?.node == index, pending.removed.last?.kind == kind,
+        if lazyForEaches.contains(where: { $0.node == index }), kind == .group, pending.removed.last?.node == index, pending.removed.last?.kind == kind,
            var row = pending.removed.popLast() {
             if isKnownUniquelyReferenced(&row), row.canReleaseStorage {
                 row.releaseStorage(into: &unusedElements)
@@ -651,7 +633,7 @@ public final class LoomRustSession {
     func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp], request: UInt64? = nil) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
         if collectingHeights {
-            for list in lazyForEaches where document.nodes[Int(list.node)].prop(.rowHeight) != nil {
+            for list in lazyForEaches where list.rowsSized {
                 list.lazyState.readFacts()
             }
         }
@@ -941,8 +923,9 @@ public final class LoomRustSession {
         if revision == since, reader.isAtEnd { needsTree = false; hasDeferredRust = false; return true }
         var previous: [UInt64: UInt64] = [:]
         guard let update = reader.byte(),
-              let ids: [(UInt64, Int, Value, UInt8, [Int]?)] = reader.items(minimum: 13, { cursor in
-                  guard let id = cursor.integer(8), let rows = cursor.count(), let flags = cursor.byte() else { return nil }
+              let ids: [(UInt64, Int, Value, UInt8, [Int]?, UInt8)] = reader.items(minimum: 13, { cursor in
+                  guard let id = cursor.integer(8), let rows = cursor.count(), let flags = cursor.byte(),
+                        let facts = rows == UInt32.max ? 0 : cursor.byte() else { return nil }
                   if flags & 16 != 0 {
                       guard let origin = cursor.integer(8) else { return nil }
                       previous[id] = origin
@@ -953,7 +936,7 @@ public final class LoomRustSession {
                       guard let indices: [Int] = cursor.items(minimum: 4, { $0.count() }) else { return nil }
                       order = indices
                   } else { order = nil }
-                  return (id, rows, key, flags, order)
+                  return (id, rows, key, flags, order, facts)
               }) else { return false }
         guard let pointers = hosting ? reader.byte() : 0, pointers <= 31 else { return false }
         let structural = update == 1, layout = update != 2
@@ -1002,7 +985,7 @@ public final class LoomRustSession {
         } : nil
         guard let tree = reader.readTree(document, reusing: prior, includesFrames: !hosting, keepingChildren: !structural, recycling: recycle, visit: { element in
             guard ids.indices.contains(index) else { return }
-            let (id, rows, key, flags, order) = ids[index]
+            let (id, rows, key, flags, order, facts) = ids[index]
             if element !== prior[index], !recycled { self.stats.elements &+= 1 }
             recycled = false
             if element.kind == .forEach { element.displayOrder = order }
@@ -1029,9 +1012,11 @@ public final class LoomRustSession {
                 }
             }
             element.key = key
+            element.holdsScrolls = flags & 32 != 0
             if element.kind == .forEach || element.kind.isScroll { element.scrollInstance = id }
             current[id] = element
             if rows != UInt32.max {
+                element.takeListFacts(facts)
                 if element.isLazy {
                     element.lazyRows?.removeAll(keepingCapacity: true)
                     element.lazyRows?.append(contentsOf: repeatElement(nil, count: rows))
@@ -1465,9 +1450,10 @@ public final class LoomRustSession {
               let drops = reader.byte(), let count = reader.count() else { return false }
         var nodes: [Int32: Element] = [:], current: [UInt64: Element] = [:], lists: [Element] = []
         for _ in 0..<count {
-            guard let id = reader.integer(8), let index = reader.count(), document.nodes.indices.contains(index),
-                  let parent = reader.count(), let props = reader.properties() else { return false }
-            let item = Element(node: Int32(index), kind: document.nodes[index].kind)
+            guard let id = reader.integer(8), let index = reader.count(), let kind = reader.byte().flatMap(NodeKind.init(rawValue:)),
+                  let facts = kind == .forEach ? reader.byte() : 0, let parent = reader.count(), let props = reader.properties() else { return false }
+            let item = Element(node: Int32(index), kind: kind)
+            item.takeListFacts(facts)
             item.updateStyle { style in for (key, value) in props { style.apply(key, value) } }
             if parent != UInt32.max {
                 guard let owner = nodes[Int32(truncatingIfNeeded: parent)] else { return false }
@@ -1559,7 +1545,7 @@ public final class LoomRustSession {
         return true
     }
     private func hostHeights(_ list: Element, _ hint: (Element, Value) -> CGFloat?) -> [CGFloat]? {
-        guard document.nodes[Int(list.node)].prop(.rowHeight) == nil,
+        guard !list.rowsSized,
               case let .list(items) = value([.string("rowItems"), .int(Int(list.node))]) else { return nil }
         return items.map { item in hint(list, item).flatMap { $0.isFinite && $0 >= 0 ? LoomRowGeometry.stored($0) : nil } ?? 0 }
     }

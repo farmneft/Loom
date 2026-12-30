@@ -145,8 +145,9 @@ impl Screen {
                 let id = u64::from_le_bytes(take(&mut data));
                 assert_eq!(id, item.identity.0);
                 ids.push(id);
-                let _rows = take::<4>(&mut data);
+                let rows = take::<4>(&mut data);
                 let [flags] = take(&mut data);
+                if rows != u32::MAX.to_le_bytes() { take::<1>(&mut data); }
                 origins.push(if flags & 16 != 0 { u64::from_le_bytes(take(&mut data)) } else { id });
                 if flags & 1 != 0 {
                     let mut key = Writer(Vec::new());

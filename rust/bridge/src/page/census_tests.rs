@@ -76,7 +76,9 @@ impl Page {
         let count = u32_field(&mut bytes) as usize;
         assert!(count > 0);
         for index in 0..count {
-            let flags = bytes.split_off(..13).unwrap()[12];
+            let header = bytes.split_off(..13).unwrap();
+            let flags = header[12];
+            if header[8..12] != u32::MAX.to_le_bytes() { bytes = &bytes[1..]; }
             if flags & 16 != 0 { bytes = &bytes[8..]; }
             if flags & 1 != 0 {
                 self.with(|view| {

@@ -36,6 +36,7 @@ pub(crate) mod library;
 mod list_moves;
 mod measurements;
 mod media_slots;
+pub(crate) mod node_facts;
 pub(crate) use media_slots::lifted;
 mod projection;
 mod queries;
@@ -107,6 +108,7 @@ struct LivePage {
     media: media_slots::Changes,
     element_scratch: Vec<u8>,
     control_resources: Vec<Vec<u8>>,
+    node_facts: std::sync::OnceLock<Vec<u8>>,
     metrics: Measurements,
     library: std::sync::Arc<library::Library>,
     page: Page<'static>,
@@ -190,6 +192,7 @@ impl LivePage {
             media: Default::default(),
             element_scratch: Vec::new(),
             control_resources: Vec::new(),
+            node_facts: Default::default(),
             metrics,
             library,
             page: *page,
@@ -2228,6 +2231,10 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             w.u64(instance.identity.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
             w.floats(&[x, offset.y, content.width, content.height, frame.width, frame.height])?;
+            let facts = live.node_facts.get_or_init(|| node_facts::node_facts(snapshot.session.document()));
+            if facts.get(instance.node.0 as usize).is_some_and(|f| f & node_facts::LIVE_SCROLL_STYLE != 0) {
+                w.u32(u32::MAX - 3)?;
+            }
             let row = snapshot.layout.row_in_view(e);
             let (shift, lead) = layout.tree.scroll(e).map_or((0., 0.), |s| (s.anchor_shift, s.lead));
             if lead != 0. {

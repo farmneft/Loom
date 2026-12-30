@@ -94,6 +94,9 @@ public final class ElementLink {
 
 public final class Element {
     private var scroll: ScrollState?
+    /// What the page says about the node of this element. Without a word from it, every child is searched.
+    package var holdsScrolls = true, rowsSized = false, rowKeyIsLocal = false
+    func takeListFacts(_ facts: UInt8) { (rowsSized, rowKeyIsLocal) = (facts & 1 != 0, facts & 2 != 0) }
     public var fitsChoice: Int { get { scroll?.choice ?? 0 } set { if newValue != 0 || scroll != nil { scrollState.choice = newValue } } }
     public var contentInsetTop: CGFloat {
         get {

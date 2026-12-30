@@ -90,7 +90,7 @@ public final class LoomHostLayout {
             surface.append(.list(rows))
         }
         let hints: [Value] = runtime.rowHeightHint == nil ? [] : runtime.lazyForEaches.compactMap { list in
-            guard runtime.document.nodes[Int(list.node)].prop(.rowHeight) == nil else { return nil }
+            guard !list.rowsSized else { return nil }
             return .list([.int(Int(list.node)), .list(list.lazyState.rowHeights.map { .double(Double($0)) })])
         }
         let options: Value = .list([.bool(holdsHiddenPages), .bool(visibleResizeOnly), .bool(visibleReflowOnly), .double(resizeMargin), .int(leastPassLimit), .int(measuresPerView), .bool(fractionalFrames), .list(hints), curve.map { .list($0.event) } ?? .null])

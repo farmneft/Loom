@@ -285,7 +285,7 @@ fn row_details(page: &mut loom_runtime::page::Page<'_>, at: u32, slide: Option<l
         w.put(&name.key.to_le_bytes())?;
         return w.value(snapshot.session.values(), name.value, 0);
     }
-    host::append_element(snapshot.session, target, &mut w.0)
+    host::append_target(snapshot.session, target, &mut w.0)
 }
 
 fn slide(scroll: Input<'_>, distance: Input<'_>) -> Option<Option<loom_runtime::page::Scroll>> {
@@ -867,11 +867,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             *keep.first_mut()? = true;
             w.byte(drops.into())?;
             w.count(keep.iter().filter(|&&kept| kept).count())?;
+            let facts = live.node_facts.get_or_init(|| super::node_facts::node_facts(session.document()));
             let mut nodes = std::collections::HashSet::new();
             for (_, item) in all.iter().enumerate().filter(|(at, _)| keep[*at]) {
                 if !nodes.insert(item.node) { return None }
                 w.u64(item.identity.0)?;
                 w.u32(item.node.0)?;
+                w.byte(item.kind)?;
+                if item.kind == 16 { w.byte(*facts.get(item.node.0 as usize)?)?; }
                 w.u32(item.parent.map_or(u32::MAX, |parent| all[parent as usize].node.0))?;
                 let mut props = item.properties.slice(session.properties())?.iter().filter(|p| {
                     matches!(item.kind, 12 | 30 | 13 | 33) && p.action.is_none() && p.binding.is_none()
@@ -2015,7 +2018,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let at = hit?.instance;
                 let session = page.snapshot().ok()?.session;
                 w.u32(crate::mac_display::name(session.instances(), at as usize))?;
-                host::append_element(session, at, &mut w.0)?;
+                host::append_target(session, at, &mut w.0)?;
             }
         }
         [Input::Text("finger"), x, y, Input::Bool(in_scroll)] => {
@@ -3059,7 +3062,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("style"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;
-            host::append_element(snapshot.session, at, &mut w.0)?;
+            host::append_target(snapshot.session, at, &mut w.0)?;
         }
         [Input::Text("keyframes"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
@@ -3117,6 +3120,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let projected = live.projection.as_deref().filter(|p| prior == Some(p.revision));
             let projection = Projection::capture(session, projected, previous.as_deref(), &mut kept);
             let hosting = mode == "hostElements";
+            let facts = live.node_facts.get_or_init(|| super::node_facts::node_facts(session.document()));
             let mut pointer_census = 0;
             w.count(changed.len())?;
             for (at, (item, changed)) in session.instances().iter().zip(changed).enumerate() {
@@ -3124,12 +3128,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(item.identity.0)?;
                 let origin = previous.as_ref().map(|ids| ids[at]).filter(|&id| id != item.identity);
                 let rows = (item.kind == 16).then(|| session.lazy_rows(item.identity)).flatten();
+                let is_list = rows.is_some();
                 w.u32(rows.map_or(u32::MAX, |(count, _)| count))?;
                 let order = (item.kind == 16).then(|| session.display_order(item.identity)).flatten();
                 let inserted = item.row_index.zip(item.parent).is_some_and(|(row, at)| {
                     snapshot.layout.gained_row(session.instances()[at as usize].identity, row)
                 });
-                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(order.is_some()) << 2) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4))?;
+                let facts = *facts.get(item.node.0 as usize)?;
+                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(order.is_some()) << 2) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4) | (facts & super::node_facts::HOLDS_SCROLLS))?;
+                if is_list { w.byte(facts)?; }
                 if let Some(id) = origin { w.u64(id.0)?; }
                 if let Some(key) = item.row_key { w.value(session.values(), key, 0)?; }
                 if let Some(order) = order {
@@ -3298,7 +3305,7 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
 }
 
 pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
-    write_tree(session, Some(layout), at, w, &[], None, host::append_element)
+    write_tree(session, Some(layout), at, w, &[], None, host::append_target)
 }
 
 fn write_tree(
@@ -3344,7 +3351,7 @@ fn write_tree(
 
 pub(super) fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
     write_locals(session, at, w, None, std::iter::empty())?;
-    host::append_element(session, at, &mut w.0)
+    host::append_target(session, at, &mut w.0)
 }
 
 fn write_locals<'a>(
