@@ -2,8 +2,11 @@ import Foundation
 import LoomCore
 
 public final class LoomUserPrelude {
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:5 maxRetries")
     static let maxRetries = 3
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:6 decodedCostFactor")
     static let decodedCostFactor = 2
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:7 workerStackSize")
     static let workerStackSize = 16 << 20
 
     private final class Preparation {
@@ -36,6 +39,7 @@ public final class LoomUserPrelude {
         let bundled: (folder: URL, abi: String)?
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:39 bundledABI")
     public static func bundledABI(build: String) -> String { "bundled \(build) \(Document.formatVersion)" }
 
     private final class ModuleRecorder {
@@ -105,14 +109,22 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:108 bundledSigner")
     public static let bundledSigner = LoomOverrideSigner { Data(repeating: 0, count: LoomOverrideSigner.keyLength) }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:110 maxConcurrent")
     public var maxConcurrent = 2, maxBackground = 1
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:111 openingBudget")
     public var openingBudget: TimeInterval = 0.15
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:112 restoresStaleLaunchIndex")
     public var restoresStaleLaunchIndex = false
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:113 retryDelay")
     public var retryDelay: TimeInterval = 10
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:114 onWarm")
     public var onWarm: ((Summary) -> Void)?
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:115 deliver")
     var deliver: ((Set<String>) -> Void)?
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:116 subscribedIDs")
     var subscribedIDs: (() -> Set<String>)?
 
     private let lock = NSLock()
@@ -126,6 +138,7 @@ public final class LoomUserPrelude {
     private var recentSkinKeys: [(String, Set<String>)] = []
     private var stashed: [Table] = []
     private var staged: (table: Table?, documents: [String: Resolved])?
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:129 stashedCount")
     public var stashedCount = 3
     private var rewarming: Set<String> = []
     private var queued: (generation: Int, screens: [String: Screen], compile: (Screen) -> Void)?
@@ -140,10 +153,12 @@ public final class LoomUserPrelude {
     private var counts = Counters()
     private var resolved = RetainedDocuments()
     private var childScans = 0
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:143 retainedCount")
     var retainedCount: Int {
         get { locked { resolved.maxCount } }
         set { locked { resolved.maxCount = newValue } }
     }
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:147 retainedBytes")
     var retainedBytes: Int {
         get { locked { resolved.maxCost } }
         set { locked { resolved.maxCost = newValue } }
@@ -157,12 +172,14 @@ public final class LoomUserPrelude {
     private static let instancesLock = NSLock()
     private static var instances = LoomWeakSet<LoomUserPrelude>()
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:160 init")
     public init() {
         let key = Data((0..<LoomOverrideSigner.keyLength).map { _ in UInt8.random(in: 0...255) })
         sessionSigner = LoomOverrideSigner { key }
         Self.instancesLock.withLock { Self.instances.insert(self) }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:166 purgeRetained")
     static func purgeRetained() {
         let all = instancesLock.withLock { instances.live }
         for prelude in all { prelude.locked { prelude.resolved.dropAll() } }
@@ -170,26 +187,35 @@ public final class LoomUserPrelude {
 
     private func locked<T>(_ body: () -> T) -> T { lock.withLock(body) }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:173 compiles")
     public var compiles: Int { locked { compileCount } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:175 sourceRequests")
     public var sourceRequests: Int { locked { sourceRequestCount } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:177 counters")
     public var counters: Counters { locked { counts } }
 
     private func count(_ change: (inout Counters) -> Void) {
         locked { change(&counts) }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:183 isActive")
     public var isActive: Bool { locked { components != nil } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:185 isInstalled")
     public var isInstalled: Bool { locked { host != nil } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:187 retainedScreens")
     var retainedScreens: Int { locked { entries.count + (currentTable?.ineligible.count ?? 0) + rewarming.count } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:189 retainedDocuments")
     var retainedDocuments: (count: Int, cost: Int) { locked { (resolved.count, resolved.cost) } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:191 childScanCount")
     var childScanCount: Int { locked { childScans } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:193 install")
     public func install(resolver: LoomScreenResolver, abi: @escaping @autoclosure () -> String, cacheDirectory: @escaping @autoclosure () -> URL?, servedKey: @escaping (String) -> String, screens: @escaping (@escaping ([Screen]?) -> Void) -> Void, warm: Bool = true, bundled: (folder: URL, build: String)? = nil) {
         var resolver = resolver
         resolver.preludeLookup = nil
@@ -206,6 +232,7 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:209 isPrimed")
     public var isPrimed: Bool { locked { components != nil && !entries.isEmpty } }
 
     private func activeComponents(_ host: Host) -> (url: URL, text: LoomPreludeText, key: String, skin: LoomScreenResolver.Skin?)? {
@@ -219,6 +246,7 @@ public final class LoomUserPrelude {
         return nil
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:222 refresh")
     public func refresh(ids: Set<String>? = nil) {
         guard ids?.isEmpty != true else { return }
         let requested: Int? = locked {
@@ -230,6 +258,7 @@ public final class LoomUserPrelude {
         queue.async { [weak self] in self?.begin(ids, generation: requested) }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:233 waitUntilIdle")
     public func waitUntilIdle(timeout: TimeInterval = 30) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while locked({ pending }) > 0 {
@@ -247,6 +276,7 @@ public final class LoomUserPrelude {
         locked { pending -= 1 }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:250 status")
     public func status(id: String) -> Status {
         let known = locked { components == nil || currentTable?.ineligible.contains(id) == true ? nil : host.map { (host: $0, entry: entries[id], unavailable: sourcesUnavailable, url: components) } }
         guard let known, refusal(id: id, bundled: nil, resolver: known.host.resolver, source: known.url) == nil else { return .inactive }
@@ -264,6 +294,7 @@ public final class LoomUserPrelude {
     }
     #endif
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:267 libraries")
     static func libraries(for id: String, skin: LoomScreenResolver.Skin?, resolver: LoomScreenResolver) -> LoomLibraries {
         skin?.keepsSensitiveActions(id) == true ? resolver.libraries : resolver.overrideLibraries
     }
@@ -278,6 +309,7 @@ public final class LoomUserPrelude {
         return resolver.changeRefusal(id: id, bundled: bundled)
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:281 lookup")
     func lookup(id: String, bundled: Document, resolver: LoomScreenResolver, opening: Bool) -> (Document, LoomScreenOrigin)? {
         guard let (url, host, entry, unavailable) = locked({ () -> (URL, Host, Entry?, Bool)? in
             guard let components, let host else { return nil }
@@ -389,6 +421,7 @@ public final class LoomUserPrelude {
         autoreleasepool { _ = retained(id: id, entry: entry, host: host, use: .prewarm(evicting: false)) }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:392 screenLiterals")
     static func screenLiterals(in document: Document) -> [String] {
         screenLiterals(in: document, valid: LoomScreenResolver.isValidScreenId)
     }
@@ -399,6 +432,7 @@ public final class LoomUserPrelude {
         resolved.dropAll()
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:402 componentsChanged")
     public func componentsChanged() {
         lock.lock()
         guard let host else { return lock.unlock() }
@@ -441,8 +475,10 @@ public final class LoomUserPrelude {
         resolved.epoch &+= 1
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:444 stashedKeys")
     var stashedKeys: [String] { locked { stashed.map(\.key) } }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:446 isPrepared")
     public func isPrepared(_ skin: LoomScreenResolver.Skin) -> Bool {
         guard let text = skin.preludeText else { return true }
         let key = text.digest(after: "skin-v2\n")
@@ -461,6 +497,7 @@ public final class LoomUserPrelude {
         return table.missing(open) { host?.servedKey($0) }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:464 prepareSwitch")
     public func prepareSwitch(_ skin: LoomScreenResolver.Skin, cancelled: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
         guard !cancelled() else { return }
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
@@ -497,6 +534,7 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:500 prepare")
     public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval?, priority: QualityOfService = .userInitiated, cancelled: @escaping () -> Bool = { false }, completion: @escaping () -> Void) {
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
             return DispatchQueue.main.async(execute: completion)
@@ -556,12 +594,14 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:559 maxPreparing")
     public var maxPreparing = 4
 
     private func isCurrent(_ generation: Int) -> Bool {
         locked { self.generation == generation }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:565 refuse")
     func refuse(_ id: String) {
         locked { if entries[id] != nil { forget(id) } }
     }
@@ -898,6 +938,7 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:901 launchIndexName")
     static let launchIndexName = "launch.index"
 
     private func storeLaunchIndex(_ host: Host) {
@@ -925,6 +966,7 @@ public final class LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:928 readHeader")
     static func readHeader(_ url: URL, signer: LoomOverrideSigner) -> [String: Any]? {
         guard let size = cacheFileSize(url), let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { handle.closeFile() }
@@ -933,6 +975,7 @@ public final class LoomUserPrelude {
         return verifiedHeader(json, url: url, fileSize: size, signer: signer)
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:936 readCache")
     static func readCache(_ url: URL, signer: LoomOverrideSigner) -> (header: [String: Any], body: Data)? {
         guard let size = cacheFileSize(url), let payload = try? Data(contentsOf: url), payload.count == size,
               let length = headerLength(payload.prefix(4), fileSize: size) else { return nil }
@@ -975,6 +1018,7 @@ public final class LoomUserPrelude {
 extension LoomUserPrelude: LoomPreludeLookup {}
 
 extension LoomScreenResolver {
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:978 userPrelude")
     public var userPrelude: LoomUserPrelude? {
         get { preludeLookup as? LoomUserPrelude }
         set { preludeLookup = newValue }
@@ -983,6 +1027,7 @@ extension LoomScreenResolver {
 
 #if DEBUG
 extension LoomScreenResolver {
+    @available(*, deprecated, message: "DOCREAD UserPrelude.swift:986 skinStatus")
     public func skinStatus(id: String, document: Document, origin: LoomScreenOrigin) -> [String: String] {
         guard let skin = Self.activeSkin?() else { return ["status": "inactive"] }
         func report(_ status: String, _ reason: String = "") -> [String: String] {

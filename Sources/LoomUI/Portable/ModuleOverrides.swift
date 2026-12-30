@@ -2,16 +2,20 @@ import Foundation
 import LoomCore
 
 extension LoomScreenResolver {
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:5 moduleDependents")
     public static func moduleDependents(_ ids: Set<String>, among screens: Set<String>) -> Set<String> {
         LoomSourceCatalog.moduleDependents(ids, among: screens, catalog: LoomScreenResolver.sources)
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:9 sources")
     public static var sources: LoomSourceCatalog?
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:11 isModule")
     public func isModule(_ id: String) -> Bool {
         LoomScreenResolver.sources?.isModule(id) == true
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:15 moduleLock")
     public func moduleLock(_ id: String) -> String? {
         guard let catalog = LoomScreenResolver.sources, catalog.isModule(id) else { return nil }
         return catalog.lockReason(of: id)
@@ -20,6 +24,7 @@ extension LoomScreenResolver {
     private static let listingLock = NSLock()
     private static var listings: [String: (stamp: Date, generation: Int, ids: [String])] = [:]
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:23 moduleOverrideIDs")
     func moduleOverrideIDs(in dir: URL, catalog: LoomSourceCatalog) -> [String] {
         let stamp = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         let generation = catalog.generation
@@ -40,6 +45,7 @@ extension LoomScreenResolver {
         return ids
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:43 activeModuleOverrides")
     public func activeModuleOverrides() -> [String: (url: URL, data: Data)] {
         guard let dir = directory, let catalog = LoomScreenResolver.sources, catalog.hasModules else { return [:] }
         var active: [String: (url: URL, data: Data)] = [:]
@@ -53,6 +59,7 @@ extension LoomScreenResolver {
         return active
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:56 moduleResolver")
     public func moduleResolver(folder: URL?, active: [String: (url: URL, data: Data)], substitute: (id: String, text: String)? = nil) -> LoomModuleResolver? {
         let overrideFiles = directory.map { dir in
             LoomModules.fileResolver(root: dir) { url, data in
@@ -85,6 +92,7 @@ extension LoomScreenResolver {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:88 moduleOverridden")
     func moduleOverridden(id: String, bundled: Document) -> (Document, LoomScreenOrigin)? {
         guard !isLocked(id), let catalog = LoomScreenResolver.sources, catalog.hasModules else { return nil }
         let active = activeModuleOverrides()
@@ -110,6 +118,7 @@ extension LoomScreenResolver {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:113 compileImporters")
     public func compileImporters(module id: String, source: String, limit: Int = 8) -> [(screen: String, result: Result<Document, Error>)] {
         guard let catalog = LoomScreenResolver.sources else { return [] }
         let active = activeModuleOverrides()
@@ -128,6 +137,7 @@ extension LoomScreenResolver {
         return out
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleOverrides.swift:131 validateModule")
     public func validateModule(id: String, source: String) -> String? {
         if let problem = moduleLock(id) { return problem }
         let compiled = compileImporters(module: id, source: source)

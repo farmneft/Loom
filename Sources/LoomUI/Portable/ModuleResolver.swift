@@ -2,14 +2,17 @@ import Foundation
 import LoomCore
 
 public enum LoomModules {
+    @available(*, deprecated, message: "DOCREAD ModuleResolver.swift:5 fileResolver")
     public static func fileResolver(root: URL, fallback: LoomModuleResolver? = nil, validate: ((URL, Data) throws -> Void)? = nil) -> LoomModuleResolver {
         fileResolver(root: root, fallback: fallback, useLocal: { _ in true }, validate: validate)
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleResolver.swift:9 isBinaryAsset")
     static func isBinaryAsset(_ file: URL) -> Bool {
         ["ase", "aseprite"].contains(file.pathExtension.lowercased())
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleResolver.swift:13 fileResolver")
     static func fileResolver(root: URL, fallback: LoomModuleResolver?, useLocal: @escaping (String) -> Bool, validate: ((URL, Data) throws -> Void)?) -> LoomModuleResolver {
         let root = root.resolvedFile
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"

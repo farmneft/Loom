@@ -2,27 +2,35 @@ import CLoomBridge
 import Foundation
 
 package struct LoomElementRow {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:5 kind")
     package let kind: NodeKind
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:6 properties")
     package let properties: [(PropKey, Value)]
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:8 init")
     package init(kind: NodeKind, properties: [(PropKey, Value)]) { (self.kind, self.properties) = (kind, properties) }
 }
 
 package struct LoomBackdropStyle {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:12 backdrop")
     package let backdrop: Value, mask: Value, corners: Value, pathData: String, glassSize: String
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:13 cornerRadius")
     package let cornerRadius: CGFloat, glassGroup: CGFloat
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:15 init")
     package init(_ s: borrowing Style) {
         (backdrop, mask, corners, pathData, glassSize, cornerRadius, glassGroup) = (s.backdrop, s.mask, s.corners, s.pathData, s.glassSize, s.cornerRadius, s.glassGroup)
     }
 }
 
 extension Element {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:21 actionLocals")
     func actionLocals(_ action: Int32, _ arguments: [Value]) -> [Value] {
         if storedStyle.onTap == action, storedStyle.onChange != action, !storedStyle.tapPoint { return Array(locals) }
         return Array(locals) + arguments
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:26 isBoxKey")
     package static func isBoxKey(_ key: PropKey) -> Bool {
         switch key {
         case .padding, .paddingH, .paddingV, .paddingTop, .paddingBottom, .paddingLeading, .paddingTrailing, .minWidth, .maxWidth, .minHeight, .maxHeight, .grow,
@@ -31,6 +39,7 @@ extension Element {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:34 hostedLeaf")
     package static func hostedLeaf(kind: NodeKind, style: Style, font: FontSpec, foreground: ColorRef?, size: CGSize) -> Element {
         let element = Element(node: 0, kind: kind)
         element.updateStyle { $0 = style; $0.font = font; $0.foreground = foreground }
@@ -38,6 +47,7 @@ extension Element {
         return element
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:41 hostedTarget")
     package static func hostedTarget(_ previous: Element?, node: Int32, props: [Prop], locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?, kind: NodeKind = .textField) -> Element {
         let field = previous ?? Element(node: node, kind: kind, locals: locals)
         field.updateStyle { s in
@@ -57,6 +67,7 @@ extension Element {
         return field
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:60 pinned")
     package static func pinned(_ element: Element?, node: Int32, spec: Value, frame: CGRect) -> Element {
         let pin = element ?? Element(node: node, kind: .zstack)
         if pin.style.rowPin != spec { pin.updateStyle { $0.rowPin = spec } }
@@ -64,6 +75,7 @@ extension Element {
         return pin
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:67 detached")
     package static func detached(_ rows: [LoomElementRow], vectors: [LoomVector], contentOnly: Bool) -> (element: Element, ancestors: [Element])? {
         var chain: [Element] = []
         for (index, row) in rows.enumerated() {
@@ -85,6 +97,7 @@ extension Element {
         return chain.first.map { ($0, Array(chain.dropFirst())) }
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:88 take")
     package func take(_ next: Element) {
         let holder = next.parent
         styleStamp &+= 1; textLayout = nil; measuredFor = nil; hitFlags = next.hitFlags
@@ -94,16 +107,19 @@ extension Element {
         touched = true; uniformPaint = false; dirty = [.layout, .paint]
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:97 setMediaOpacity")
     package func setMediaOpacity(_ value: CGFloat) {
         updateStyle { $0.opacity = value }
         styleStamp &+= 1
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:102 place")
     package func place(_ size: CGSize) {
         frame = CGRect(origin: .zero, size: size)
         (needsLayout, subtreeNeedsLayout) = (false, false)
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:107 adoptPageFrames")
     package func adoptPageFrames(_ reader: inout LoomRustReader, ancestors: Bool = false, runtime: LoomRustSession? = nil, placed: Bool = false, pose: ((Element) -> Void)? = nil) -> Bool {
         guard reader.count() == Int(node), reader.byte() == kind.rawValue,
               let flags = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
@@ -196,6 +212,7 @@ extension Element {
         return children.allSatisfy { $0.adoptPageFrames(&reader, runtime: runtime, placed: placed, pose: pose) }
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:199 adoptRustFrame")
     package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, proposal: CGSize? = nil) {
         frame = rect
         storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)
@@ -205,14 +222,18 @@ extension Element {
         (needsLayout, subtreeNeedsLayout, measuredFor) = (proposal == nil, false, proposal)
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:208 lendSlot")
     package func lendSlot() -> () -> Void {
         let (style, above) = (storedStyle, parent)
         return { [unowned self] in (storedStyle, parent) = (style, above); invalidateLayout() }
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:213 moveSlot")
     package func moveSlot(_ rect: CGRect, under above: Element?) { adoptSlot(rect, under: above); styleStamp &+= 1 }
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:214 adoptSlot")
     package func adoptSlot(_ rect: CGRect, under above: Element?) { frame = rect; rendered = true; parent = above }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:216 slotAncestor")
     package static func slotAncestor(_ kind: NodeKind, _ rect: CGRect, corners: Value, path: Value = .null, radius: CGFloat, clips: Bool, opacity: CGFloat = 1, hidden: Bool = false) -> Element {
         let element = Element(node: 0, kind: kind)
         element.updateStyle { ($0.hidden, $0.clip, $0.corners, $0.cornerRadius, $0.opacity, $0.mask) = (hidden, clips, corners, radius, opacity, path == .null ? .null : .record(["path": path])) }
@@ -220,6 +241,7 @@ extension Element {
         return element
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:223 adoptRustScroll")
     package func adoptRustScroll(content: CGSize, size: CGSize, offset: CGPoint, lead: CGFloat = 0, preservingOverscroll: Bool = true) -> (moved: Bool, resized: Bool) {
         let bounce = preservingOverscroll && kind == .scroll ? overscroll : 0, old = (scrollOffset, contentSize)
         rendered = true; frame.size = size; contentSize = content; contentLead = lead
@@ -230,6 +252,7 @@ extension Element {
 }
 
 extension Document {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:233 withoutBehaviour")
     package func withoutBehaviour() -> Document {
         var copy = self
         copy.actions = actions.map { _ in Action(ops: []) }
@@ -240,6 +263,7 @@ extension Document {
 }
 
 extension Style {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:243 action")
     mutating func action(_ key: PropKey, _ action: Int32) {
         switch key {
         case .onChange: self.onChange = action
@@ -279,6 +303,7 @@ extension Style {
 }
 
 extension LoomRustReader {
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:282 target")
     package mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool, locals given: [Value]? = nil, recycling: ((Int, NodeKind) -> Element?)? = nil) -> Element? {
         var style = Style()
         guard document.nodes.indices.contains(node), let locals = given ?? values(),
@@ -287,6 +312,7 @@ extension LoomRustReader {
         return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:290 readTree")
     package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
         var elements: [Element] = [], lists: [Value] = []
         while !self.isAtEnd {
@@ -321,6 +347,7 @@ extension LoomRustReader {
         return elements.first
     }
 
+    @available(*, deprecated, message: "DOCREAD DetachedElement.swift:324 readLeaf")
     package mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = []) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {

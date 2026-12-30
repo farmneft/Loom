@@ -4,30 +4,47 @@ import Foundation
 import LoomWireBytes
 
 public struct DecodeError: Error, CustomStringConvertible {
+    @available(*, deprecated, message: "DOCREAD Binary.swift:7 message")
     public let message: String
+    @available(*, deprecated, message: "DOCREAD Binary.swift:8 offset")
     public let offset: Int
+    @available(*, deprecated, message: "DOCREAD Binary.swift:9 init")
     public init(message: String, offset: Int) {
         self.message = message
         self.offset = offset
     }
+    @available(*, deprecated, message: "DOCREAD Binary.swift:13 description")
     public var description: String { "loom decode error at \(offset): \(message)" }
 }
 
 public struct DecodeLimits {
+    @available(*, deprecated, message: "DOCREAD Binary.swift:17 defaults")
     static let defaults = loom_binary_limits()
+    @available(*, deprecated, message: "DOCREAD Binary.swift:18 maxBytes")
     public var maxBytes = Int(DecodeLimits.defaults.bytes)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:19 maxNodes")
     public var maxNodes = Int(DecodeLimits.defaults.nodes)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:20 maxExprs")
     public var maxExprs = Int(DecodeLimits.defaults.expressions)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:21 maxInstrs")
     public var maxInstrs = 64
+    @available(*, deprecated, message: "DOCREAD Binary.swift:22 maxStrings")
     public var maxStrings = Int(DecodeLimits.defaults.strings)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:23 maxCollection")
     public var maxCollection = Int(DecodeLimits.defaults.collection)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:24 maxDepth")
     public var maxDepth = Int(DecodeLimits.defaults.depth)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:25 maxShapes")
     public var maxShapes = Int(DecodeLimits.defaults.shapes)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:26 vectors")
     public var vectors = VectorLimits.app
+    @available(*, deprecated, message: "DOCREAD Binary.swift:27 checksVectors")
     var checksVectors = true
     fileprivate var retainsBinary = false
+    @available(*, deprecated, message: "DOCREAD Binary.swift:29 init")
     public init() {}
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:31 bundled")
     public static let bundled: DecodeLimits = {
         var limits = DecodeLimits()
         limits.retainsBinary = true
@@ -57,23 +74,31 @@ struct Writer {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:60 bytes")
     var bytes: [UInt8] = []
     private var asciiStrings: [String: Int] = [:]
     private var unicodeStrings: [UnicodeKey: Int] = [:]
+    @available(*, deprecated, message: "DOCREAD Binary.swift:63 stringList")
     var stringList: [String] = []
     private var shapes: [ObjectIdentifier: Int] = [:]
     private var lastShape: (ObjectIdentifier, Int)?
+    @available(*, deprecated, message: "DOCREAD Binary.swift:66 shapeKeyIndices")
     var shapeKeyIndices: [[Int]] = []
+    @available(*, deprecated, message: "DOCREAD Binary.swift:67 shaped")
     var shaped = true
+    @available(*, deprecated, message: "DOCREAD Binary.swift:68 uses")
     var uses = LoomBinaryUses()
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:70 instruction")
     mutating func instruction(_ tag: UInt8) {
         uses.instructions |= 1 << tag
         u8(tag)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:75 u8")
     mutating func u8(_ v: UInt8) { bytes.append(v) }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:77 propKey")
     mutating func propKey(_ key: PropKey) -> UInt8 {
         let raw = key.rawValue
         u8(UInt8(truncatingIfNeeded: raw))
@@ -90,6 +115,7 @@ struct Writer {
         return index
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:93 intern")
     mutating func intern(_ s: String) -> Int {
         if s.utf8.count == s.utf16.count {
             if let last = stringList.last, last.utf8.count == s.utf8.count && last == s { return stringList.count - 1 }
@@ -98,6 +124,7 @@ struct Writer {
         return Self.store(s, index: &unicodeStrings[UnicodeKey(text: s), default: -1], in: &stringList)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:101 shape")
     mutating func shape(_ s: LoomShape) {
         let key = ObjectIdentifier(s)
         if let lastShape, lastShape.0 == key { uint(lastShape.1); return }
@@ -111,6 +138,7 @@ struct Writer {
         uint(index)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:114 varint")
     mutating func varint(_ v: UInt64) {
         var v = v
         while v >= 0x80 {
@@ -120,18 +148,23 @@ struct Writer {
         bytes.append(UInt8(v))
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:123 uint")
     mutating func uint(_ v: Int) { varint(UInt64(max(0, v))) }
+    @available(*, deprecated, message: "DOCREAD Binary.swift:124 sint")
     mutating func sint(_ v: Int) { varint(UInt64(bitPattern: Int64((v << 1) ^ (v >> 63)))) }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:126 string")
     mutating func string(_ s: String) {
         uint(intern(s))
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:130 double")
     mutating func double(_ d: Double) {
         let bits = d.bitPattern
         for i in 0..<8 { bytes.append(UInt8(truncatingIfNeeded: bits >> (UInt64(i) * 8))) }
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:135 value")
     mutating func value(_ v: Value) {
         switch v {
         case .null: u8(0)
@@ -157,33 +190,48 @@ struct Writer {
 }
 
 struct Reader {
+    @available(*, deprecated, message: "DOCREAD Binary.swift:160 bytes")
     let bytes: [UInt8]
+    @available(*, deprecated, message: "DOCREAD Binary.swift:161 pos")
     var pos = 0
+    @available(*, deprecated, message: "DOCREAD Binary.swift:162 version")
     var version: UInt16 = 1
+    @available(*, deprecated, message: "DOCREAD Binary.swift:163 strings")
     var strings: [String] = []
+    @available(*, deprecated, message: "DOCREAD Binary.swift:164 shapes")
     var shapes: [LoomShape] = []
+    @available(*, deprecated, message: "DOCREAD Binary.swift:165 limits")
     let limits: DecodeLimits
+    @available(*, deprecated, message: "DOCREAD Binary.swift:166 depth")
     var depth = 0
+    @available(*, deprecated, message: "DOCREAD Binary.swift:167 remainingValues")
     var remainingValues = LoomRuntimeLimits.valueNodes
+    @available(*, deprecated, message: "DOCREAD Binary.swift:168 remainingInstructions")
     var remainingInstructions = LoomRuntimeLimits.valueNodes
+    @available(*, deprecated, message: "DOCREAD Binary.swift:169 internsShapes")
     var internsShapes = true
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:171 init")
     init(_ bytes: [UInt8], limits: DecodeLimits) {
         self.bytes = bytes
         self.limits = limits
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:176 fail")
     func fail(_ m: String) -> DecodeError { DecodeError(message: m, offset: pos) }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:178 hash")
     static func hash(_ bytes: [UInt8], from start: Int, to end: Int) -> UInt64 {
         loom_document_fingerprint(bytes, bytes.count, start, end)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:182 chargeInstructions")
     mutating func chargeInstructions(_ count: Int) throws {
         guard count <= remainingInstructions else { throw fail("too many instructions") }
         remainingInstructions -= count
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:187 u8")
     mutating func u8() throws -> UInt8 {
         guard pos < bytes.count else { throw fail("unexpected end") }
         defer { pos += 1 }
@@ -191,6 +239,7 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:194 varint")
     mutating func varint() throws -> UInt64 {
         if pos < bytes.count {
             let b = bytes[pos]
@@ -219,6 +268,7 @@ struct Reader {
         return result.value
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:222 children")
     mutating func children(_ count: Int, nodes: Int) throws -> NodeChildren {
         guard count > 0 else { return NodeChildren() }
         var list: [Int32] = []
@@ -237,6 +287,7 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:240 uint")
     mutating func uint(max: Int = Int(Int32.max)) throws -> Int {
         let v = try varint()
         guard max >= 0, v <= UInt64(max) else { throw overLimit(v, max) }
@@ -244,6 +295,7 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:247 sint")
     mutating func sint() throws -> Int {
         let v = try varint()
         return Int(Int64(bitPattern: (v >> 1) ^ (0 &- (v & 1))))
@@ -256,6 +308,7 @@ struct Reader {
     private func noString(_ index: Int) -> DecodeError { fail("string index \(index)") }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:259 index32")
     mutating func index32(below count: Int) throws -> Int32 {
         let v = try uint()
         guard v < count else { throw outOfRange(v, count) }
@@ -263,6 +316,7 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:266 string")
     mutating func string() throws -> String {
         let i = try uint()
         guard i < strings.count else { throw noString(i) }
@@ -271,6 +325,7 @@ struct Reader {
 
     private var literals: [UInt64: (start: Int, length: Int, literal: LoomRecordLiteral)] = [:]
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:274 literal")
     mutating func literal(count: Int) throws -> LoomRecordLiteral {
         let start = pos
         for _ in 0..<count {
@@ -290,12 +345,14 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:293 shape")
     mutating func shape() throws -> LoomShape {
         let i = try uint()
         guard i < shapes.count else { throw fail("shape index \(i)") }
         return shapes[i]
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:299 shapeTable")
     mutating func shapeTable() throws {
         let count = try uint(max: limits.maxShapes)
         var keysLeft = limits.maxStrings
@@ -315,6 +372,7 @@ struct Reader {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:318 double")
     mutating func double() throws -> Double {
         guard pos + 8 <= bytes.count else { throw fail("unexpected end") }
         defer { pos += 8 }
@@ -322,6 +380,7 @@ struct Reader {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:325 value")
     mutating func value() throws -> Value {
         guard remainingValues > 0 else { throw fail("too many constant values") }
         remainingValues -= 1
@@ -370,6 +429,7 @@ struct PropListPool {
     private var plan: LoomPropPlan
     private var storage: [UInt32]
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:373 init")
     init(nodes: Int) {
         self.nodes = nodes
         plan = loom_prop_plan(nodes, 0)
@@ -378,6 +438,7 @@ struct PropListPool {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:381 recall")
     mutating func recall(_ reader: inout Reader, from start: Int, count: Int) -> Int? {
         let hit = loom_prop_list(reader.bytes, reader.bytes.count, &storage, storage.count, start, 0, count, reader.remainingValues, 0)
         guard hit.index >= 0 else { return nil }
@@ -387,6 +448,7 @@ struct PropListPool {
     }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Binary.swift:390 share")
     mutating func share(_ bytes: [UInt8], from start: Int, to end: Int, count: Int, constantValues: Int, node: Int) -> Int? {
         if storage[1] == plan.capacity {
             plan = loom_prop_plan(nodes, plan.capacity)
@@ -398,8 +460,10 @@ struct PropListPool {
 }
 
 extension Document {
+    @available(*, deprecated, message: "DOCREAD Binary.swift:401 encoded")
     public func encoded() -> Data { encoded(formatVersion: Document.formatVersion) }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:403 encoded")
     func encoded(formatVersion requested: UInt16) -> Data {
         var body = Writer()
         let version = requested
@@ -483,6 +547,7 @@ extension Document {
         return Data(out.bytes)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:486 encode")
     static func encode(_ i: Instr, _ w: inout Writer) {
         switch i {
         case let .push(v): w.u8(0); w.value(v)
@@ -513,6 +578,7 @@ extension Document {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:516 encode")
     static func encode(_ ops: [ActionOp], _ w: inout Writer) {
         w.uint(ops.count)
         for op in ops {
@@ -569,6 +635,7 @@ extension Document {
         public var encodedByteCount: Int { reader.bytes.count }
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:572 init")
     public init(data: Data, limits: DecodeLimits = DecodeLimits()) throws {
         try self.init(binaryPrefix: Self.prepareBinaryPrefix(data, limits: limits))
     }
@@ -579,6 +646,7 @@ extension Document {
         public let functions: [String]
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:582 summary")
     public static func summary(of data: Data, limits: DecodeLimits = DecodeLimits()) throws -> Summary {
         var r = try prepareBinaryPrefix(data, limits: limits).reader
         r.internsShapes = false
@@ -606,6 +674,7 @@ extension Document {
         return (title, state, functions)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:609 prepareBinaryPrefix")
     public static func prepareBinaryPrefix(_ data: Data, limits: DecodeLimits = DecodeLimits()) throws -> BinaryPrefix {
         guard data.count <= limits.maxBytes else { throw DecodeError(message: "too large", offset: 0) }
         var r = Reader([UInt8](data), limits: limits)
@@ -624,6 +693,7 @@ extension Document {
         return BinaryPrefix(reader: r)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:627 init")
     public init(binaryPrefix: BinaryPrefix) throws {
         var r = binaryPrefix.reader
         let version = r.version
@@ -755,10 +825,12 @@ extension Document {
                   bundledBytes: limits.retainsBinary && r.bytes.count <= 1 << 20 ? r.bytes : nil)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:758 validName")
     static func validName(_ name: String, limit: Int, dot: Bool) -> Bool {
         loom_document_valid_name(name, name.utf8.count, max(0, limit), dot)
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:762 decodeInstr")
     static func decodeInstr(_ r: inout Reader, at pc: Int, of count: Int, _ invalidJump: inout Bool, stateCount: Int, functionCount: Int, exprCount: Int) throws -> Instr {
         let tag = try r.u8()
         switch tag {
@@ -834,6 +906,7 @@ extension Document {
         return try (index(expressions), index(locals), index(actions), index(locals), index(actions))
     }
 
+    @available(*, deprecated, message: "DOCREAD Binary.swift:837 decodeOps")
     static func decodeOps(_ r: inout Reader, stateCount: Int, exprCount: Int, functionCount: Int, actionCount: Int, depth: Int, tags: inout UInt32) throws -> [ActionOp] {
         func block(_ r: inout Reader) throws -> [ActionOp] {
             try decodeOps(&r, stateCount: stateCount, exprCount: exprCount, functionCount: functionCount, actionCount: actionCount, depth: depth + 1, tags: &tags)

@@ -54,7 +54,9 @@ public final class LoomOverrideCompileCache {
         return LoomText.identical(a, b)
     }
 
+    @available(*, deprecated, message: "DOCREAD OverrideCompileCache.swift:57 maximumEntries")
     static let maximumEntries = 128
+    @available(*, deprecated, message: "DOCREAD OverrideCompileCache.swift:58 largestImports")
     static let largestImports = 4 * LoomRuntimeLimits.sourceBytes
 
     private let lock = NSCondition()
@@ -64,16 +66,19 @@ public final class LoomOverrideCompileCache {
     private var sourceBytes = 0
     private var compileCount = 0
 
+    @available(*, deprecated, message: "DOCREAD OverrideCompileCache.swift:67 compiles")
     public var compiles: Int {
         lock.lock()
         defer { lock.unlock() }
         return compileCount
     }
 
+    @available(*, deprecated, message: "DOCREAD OverrideCompileCache.swift:73 document")
     public func document(id: String, source: Data, prelude: String?, trust: LoomTrust, refusesSensitive: Bool = false, compile: () throws -> Document) throws -> Document {
         try document(id: id, source: source, prelude: prelude, trust: trust, refusesSensitive: refusesSensitive) { _ in try compile() }
     }
 
+    @available(*, deprecated, message: "DOCREAD OverrideCompileCache.swift:77 document")
     public func document(id: String, source: Data, prelude: String?, trust: LoomTrust, refusesSensitive: Bool = false, libraries: [String: LoomLibrary] = [:],
                          sourceID: String? = nil, modules: LoomModuleResolver? = nil, compile: (LoomModuleResolver?) throws -> Document) throws -> Document {
         lock.lock()

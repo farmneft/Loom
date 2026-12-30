@@ -3,6 +3,7 @@ import Foundation
 import LoomCore
 
 extension LoomUserPrelude.Entry {
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:6 launchFields")
     var launchFields: [String]? {
         switch compiled {
         case .file where !key.isEmpty: return ["file", servedKey, key]
@@ -12,6 +13,7 @@ extension LoomUserPrelude.Entry {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:15 init")
     init?(launchFields fields: [String]) {
         guard (3...4).contains(fields.count) else { return nil }
         switch (fields[0], fields.count) {
@@ -67,6 +69,7 @@ extension LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:70 cacheRecord")
     static func cacheRecord(_ compiled: Compiled, id: String, key: String, modules: [String: String]) -> (header: [String: Any], body: Data)? {
         var header: [String: Any] = ["v": cacheVersion, "id": id, "key": key, "modules": modules]
         switch compiled {
@@ -85,6 +88,7 @@ extension LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:88 compiled")
     static func compiled(in header: [String: Any], id: String, key: String, moduleHash: (String) -> String?) -> Compiled? {
         guard describes(header, id: id, key: key) else { return nil }
         let modules = header["modules"] as? [String: String] ?? [:]
@@ -95,6 +99,7 @@ extension LoomUserPrelude {
         return header["unchanged"] as? Bool == true ? .served : .file
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:98 cacheFile")
     static func cacheFile(_ header: [String: Any], body: Data = Data()) -> (json: Data, payload: Data)? {
         guard let json = try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys]) else { return nil }
         let size = loom_prelude_payload(json.count, body.count)
@@ -106,12 +111,14 @@ extension LoomUserPrelude {
         return (json, payload)
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:109 remember")
     static func remember(_ skin: String, files: Set<String>, in recent: inout [(String, Set<String>)]) {
         recent.removeAll { $0.0 == skin }
         recent.insert((skin, files), at: 0)
         recent = Array(recent.prefix(3))
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:115 keptFiles")
     static func keptFiles(active: Set<String>, older: [Set<String>], budget: Int = 32 << 20, size: (String) -> Int?) -> Set<String> {
         var keep = active
         var budget = budget
@@ -125,6 +132,7 @@ extension LoomUserPrelude {
         return keep
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludeCache.swift:128 cacheKey")
     static func cacheKey(fileName name: String) -> String? {
         let suffix = loom_prelude_suffix(name, name.utf8.count, cacheExtension, cacheExtension.utf8.count)
         guard suffix > 0, name.suffix(suffix).utf8.count == suffix else { return nil }

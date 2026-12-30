@@ -47,14 +47,23 @@ extension LoomUserPrelude {
         public var prewarms: Int = 0
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:50 waitingReason")
     public static let waitingReason = "the user prelude hasn't compiled this screen yet"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:51 changedReason")
     public static let changedReason = "the screen changed, so it is compiling again with the user prelude"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:52 sourcesUnavailableReason")
     public static let sourcesUnavailableReason = "the screen sources aren't available yet"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:53 noSourceReason")
     public static let noSourceReason = "this screen has no source to compile"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:54 missingReason")
     public static let missingReason = "the compiled copy is missing or was changed, so it is compiling again"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:55 cacheExtension")
     public static let cacheExtension = "loomc"
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:56 cacheVersion")
     static let cacheVersion = 3
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:57 maxCacheBytes")
     static let maxCacheBytes = loom_prelude_cache_limits().file
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:58 maxHeaderBytes")
     static let maxHeaderBytes = loom_prelude_cache_limits().header
 
     enum Compiled: Equatable {
@@ -137,6 +146,7 @@ extension LoomUserPrelude {
         var isPrewarm: Bool { self != .open }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:140 screenLiterals")
     static func screenLiterals(in document: Document, valid: (String) -> Bool) -> [String] {
         document.memoized("userPreludeScreenLiterals") {
             var seen: Set<String> = []
@@ -178,6 +188,7 @@ extension LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:181 status")
     static func status(_ entry: Entry?, unavailable: Bool, servedKey: @autoclosure () -> String) -> Status {
         guard let entry else { return .waiting(unavailable ? Self.sourcesUnavailableReason : Self.waitingReason) }
         guard entry.servedKey == servedKey() else { return .waiting(Self.changedReason) }
@@ -185,18 +196,22 @@ extension LoomUserPrelude {
         return .applied
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:188 describes")
     static func describes(_ header: [String: Any], id: String, key: String) -> Bool {
         header["v"] as? Int == cacheVersion && header["id"] as? String == id && header["key"] as? String == key
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:192 lengthPrefix")
     static func lengthPrefix(_ length: Int) -> Data {
         Data([UInt8((length >> 24) & 0xff), UInt8((length >> 16) & 0xff), UInt8((length >> 8) & 0xff), UInt8(length & 0xff)])
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:196 hasBody")
     static func hasBody(_ header: [String: Any]) -> Bool {
         header["failure"] == nil && header["unchanged"] == nil
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:200 headerLength")
     static func headerLength(_ prefix: Data, fileSize: Int) -> Int? {
         let length = loom_prelude_header(Array(prefix), prefix.count, fileSize)
         return length == 0 ? nil : length
@@ -216,6 +231,7 @@ extension LoomUserPrelude {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD UserPreludePolicy.swift:219 unaffected")
     static func unaffected(_ source: String, changes: @autoclosure () -> LoomPreludeChanges) -> Bool {
         !LoomCompilation.mayImportModules(source) && !changes().affects(source)
     }

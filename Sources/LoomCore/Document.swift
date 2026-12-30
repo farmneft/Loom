@@ -52,18 +52,27 @@ public enum NodeKind: UInt8, CaseIterable {
     case keyEntry = 47
     case glassWave = 48
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:55 named")
     public static func named(_ name: String) -> NodeKind? {
         NodeKind(rawValue: loom_style_node(name, name.utf8.count))
     }
 
     private static let kinds = (UInt8.min...UInt8.max).map(loom_style_kind_flags)
+    @available(*, deprecated, message: "DOCREAD Document.swift:60 traits")
     var traits: UInt16 { Self.kinds[Int(rawValue)] }
+    @available(*, deprecated, message: "DOCREAD Document.swift:61 laysOutRow")
     var laysOutRow: Bool { traits & 512 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:62 hasCursor")
     var hasCursor: Bool { traits & 4096 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:63 isKeyField")
     var isKeyField: Bool { traits & 256 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:64 mirrorsControl")
     var mirrorsControl: Bool { traits & 128 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:65 isTransparent")
     public var isTransparent: Bool { traits & 1 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:66 isFieldInput")
     public var isFieldInput: Bool { traits & 2 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:67 isScroll")
     public var isScroll: Bool { traits & 4 != 0 }
 }
 
@@ -378,14 +387,19 @@ public enum PropKey: UInt16, CaseIterable {
     case rowPin = 292
     case scrollPath = 293
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:381 named")
     public static func named(_ name: String) -> PropKey? {
         PropKey(rawValue: loom_style_property(name, name.utf8.count))
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:385 valueTagBits")
     static let valueTagBits: UInt8 = 2
+    @available(*, deprecated, message: "DOCREAD Document.swift:386 valueTagMask")
     static let valueTagMask: UInt8 = (1 << valueTagBits) - 1
+    @available(*, deprecated, message: "DOCREAD Document.swift:387 encodableCount")
     static let encodableCount = 1 << (16 - Int(valueTagBits))
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:389 aliases")
     public static let aliases: [String: PropKey] = {
         guard let bytes = try? loom_property_aliases(0, [0], 0).bytes() else { return [:] }
         var reader = LoomRustReader(bytes)
@@ -396,8 +410,11 @@ public enum PropKey: UInt16, CaseIterable {
         return Dictionary(pairs, uniquingKeysWith: { _, last in last })
     }()
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:399 flags")
     static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)
+    @available(*, deprecated, message: "DOCREAD Document.swift:400 isInternal")
     public var isInternal: Bool { Self.flags[Int(rawValue)] & 1 != 0 }
+    @available(*, deprecated, message: "DOCREAD Document.swift:401 affectsLayout")
     public var affectsLayout: Bool { Self.flags[Int(rawValue)] & 4 != 0 }
 }
 
@@ -409,35 +426,47 @@ public enum PropValue: Hashable {
 }
 
 public struct Prop: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:412 value")
     public var value: PropValue
+    @available(*, deprecated, message: "DOCREAD Document.swift:413 key")
     public var key: PropKey
+    @available(*, deprecated, message: "DOCREAD Document.swift:414 init")
     public init(_ key: PropKey, _ value: PropValue) { self.key = key; self.value = value }
 }
 
 public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeReplaceableCollection, Hashable, ExpressibleByArrayLiteral, CustomStringConvertible {
+    @available(*, deprecated, message: "DOCREAD Document.swift:418 list")
     @usableFromInline var list: [Int32]?
+    @available(*, deprecated, message: "DOCREAD Document.swift:419 base")
     @usableFromInline var base: Int32 = 0
+    @available(*, deprecated, message: "DOCREAD Document.swift:420 run")
     @usableFromInline var run: UInt16 = 0
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:422 init")
     public init() {}
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:424 init")
     @inlinable public init(_ array: borrowing [Int32]) {
         guard let first = array.first else { return }
         run = loom_document_run(array, array.count)
         if run == 0 { list = copy array } else { base = first }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:430 init")
     init(list: [Int32]) { self.list = list.isEmpty ? nil : list }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:432 init")
     init(run first: Int32, count: Int) {
         base = first
         run = UInt16(count)
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:437 init")
     public init<S: Sequence>(_ elements: S) where S.Element == Int32 {
         self.init(Array(elements))
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:441 init")
     public init(arrayLiteral elements: Int32...) {
         self.init(elements)
     }
@@ -446,22 +475,29 @@ public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeRepl
     public typealias Indices = Range<Int>
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Document.swift:449 startIndex")
     public var startIndex: Int { 0 }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Document.swift:452 endIndex")
     public var endIndex: Int { count }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:454 count")
     @inlinable public var count: Int { list?.count ?? Int(run) }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Document.swift:457 isEmpty")
     public var isEmpty: Bool { count == 0 }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Document.swift:460 index")
     public func index(after i: Int) -> Int { i + 1 }
 
     @inline(__always)
+    @available(*, deprecated, message: "DOCREAD Document.swift:463 index")
     public func index(before i: Int) -> Int { i - 1 }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:465 subscript")
     public subscript(position: Int) -> Int32 {
         @inline(__always) get {
             if let list { return list[position] }
@@ -474,6 +510,7 @@ public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeRepl
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:477 array")
     public var array: [Int32] {
         list ?? (0..<Int(run)).map { base + Int32($0) }
     }
@@ -485,6 +522,7 @@ public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeRepl
         run = 0
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:488 append")
     public mutating func append(_ newElement: Int32) {
         if list == nil {
             if run == 0 {
@@ -501,32 +539,42 @@ public struct NodeChildren: RandomAccessCollection, MutableCollection, RangeRepl
         list!.append(newElement)
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:504 replaceSubrange")
     public mutating func replaceSubrange<C: Collection>(_ subrange: Range<Int>, with newElements: C) where C.Element == Int32 {
         var a = array
         a.replaceSubrange(subrange, with: newElements)
         self = NodeChildren(a)
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:510 reserveCapacity")
     public mutating func reserveCapacity(_ n: Int) {}
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:512 ==")
     public static func == (a: NodeChildren, b: NodeChildren) -> Bool {
         if a.list == nil && b.list == nil { return a.run == b.run && (a.run == 0 || a.base == b.base) }
         return a.elementsEqual(b)
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:517 hash")
     public func hash(into h: inout Hasher) {
         h.combine(count)
         for c in self { h.combine(c) }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:522 description")
     public var description: String { array.description }
 }
 
 public struct Node: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:526 props")
     public var props: [Prop]
+    @available(*, deprecated, message: "DOCREAD Document.swift:527 children")
     public var children: NodeChildren
+    @available(*, deprecated, message: "DOCREAD Document.swift:528 kind")
     public var kind: NodeKind
+    @available(*, deprecated, message: "DOCREAD Document.swift:529 locals")
     public var locals: UInt8
+    @available(*, deprecated, message: "DOCREAD Document.swift:530 init")
     public init(kind: NodeKind, props: [Prop] = [], children: [Int32] = [], locals: UInt8 = 0) {
         self.kind = kind
         self.props = props
@@ -534,6 +582,7 @@ public struct Node: Hashable {
         self.locals = locals
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:537 init")
     public init(kind: NodeKind, props: [Prop] = [], children: NodeChildren, locals: UInt8 = 0) {
         self.kind = kind
         self.props = props
@@ -541,6 +590,7 @@ public struct Node: Hashable {
         self.locals = locals
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:544 prop")
     public func prop(_ key: PropKey) -> PropValue? {
         for p in props where p.key == key { return p.value }
         return nil
@@ -548,15 +598,21 @@ public struct Node: Hashable {
 }
 
 public struct StateSlot: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:551 name")
     public var name: String
+    @available(*, deprecated, message: "DOCREAD Document.swift:552 initial")
     public var initial: Value
+    @available(*, deprecated, message: "DOCREAD Document.swift:553 init")
     public init(name: String, initial: Value) { self.name = name; self.initial = initial }
 }
 
 public struct LoomAwaitBranch: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:557 function")
     public let function: Int32
+    @available(*, deprecated, message: "DOCREAD Document.swift:558 args")
     public let args: [Int32]
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:560 init")
     public init(function: Int32, args: [Int32]) {
         self.function = function
         self.args = args
@@ -582,6 +638,7 @@ public enum ActionOp: Hashable {
     case awaitGroup(race: Bool, branches: [LoomAwaitBranch], timeout: Int32, resultLocal: Int32, resume: Int32, catchLocal: Int32, onError: Int32)
     case jump(action: Int32)
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:585 wireTag")
     @inline(__always) var wireTag: UInt8 {
         switch self {
         case .set: return 0
@@ -604,6 +661,7 @@ public enum ActionOp: Hashable {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:607 writtenSlot")
     package var writtenSlot: Int32? {
         switch self {
         case let .set(slot, _), let .append(slot, _), let .remove(slot, _), let .toggle(slot), let .setField(slot, _, _, _), let .setIndex(slot, _, _): return slot
@@ -611,6 +669,7 @@ public enum ActionOp: Hashable {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:614 visit")
     package func visit(_ body: (ActionOp) -> Void) {
         body(self)
         switch self {
@@ -624,9 +683,13 @@ public enum ActionOp: Hashable {
 }
 
 public struct Handler: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:627 name")
     public var name: String
+    @available(*, deprecated, message: "DOCREAD Document.swift:628 parameters")
     public var parameters: Int
+    @available(*, deprecated, message: "DOCREAD Document.swift:629 action")
     public var action: Int32
+    @available(*, deprecated, message: "DOCREAD Document.swift:630 arguments")
     func arguments(_ values: [Value]) -> [Value] {
         let plan = loom_handler_arguments(max(0, parameters), values.count)
         if plan.take == values.count, plan.pad == 0 { return values }
@@ -634,6 +697,7 @@ public struct Handler: Hashable {
         args.append(contentsOf: repeatElement(.null, count: plan.pad))
         return args
     }
+    @available(*, deprecated, message: "DOCREAD Document.swift:637 init")
     public init(name: String, parameters: Int, action: Int32) {
         self.name = name
         self.parameters = parameters
@@ -642,9 +706,13 @@ public struct Handler: Hashable {
 }
 
 public struct Source: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:645 slot")
     public var slot: Int32
+    @available(*, deprecated, message: "DOCREAD Document.swift:646 function")
     public var function: Int32
+    @available(*, deprecated, message: "DOCREAD Document.swift:647 args")
     public var args: [Int32]
+    @available(*, deprecated, message: "DOCREAD Document.swift:648 init")
     public init(slot: Int32, function: Int32, args: [Int32]) {
         self.slot = slot
         self.function = function
@@ -653,17 +721,23 @@ public struct Source: Hashable {
 }
 
 public struct Action: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:656 ops")
     public var ops: [ActionOp] { didSet { wireTags = Action.tags(ops) } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:657 exclusive")
     public var exclusive: Bool
     private(set) var wireTags: UInt32
+    @available(*, deprecated, message: "DOCREAD Document.swift:659 isAsync")
     public var isAsync: Bool { loom_document_async(exclusive, wireTags) }
+    @available(*, deprecated, message: "DOCREAD Document.swift:660 usesV7")
     public var usesV7: Bool { isAsync }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:662 init")
     public init(ops: [ActionOp], exclusive: Bool = false) {
         self.init(ops: ops, tags: Action.tags(ops))
         self.exclusive = exclusive
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:667 init")
     init(ops: [ActionOp], tags: UInt32) {
         self.ops = ops
         self.exclusive = false
@@ -678,8 +752,10 @@ public struct Action: Hashable {
 }
 
 struct LoomSlotIndex: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:681 names")
     let names: [String: Int]?
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:683 init")
     init(_ state: [StateSlot]) {
         guard state.count > 12 else { names = nil; return }
         var d: [String: Int] = [:]
@@ -688,7 +764,9 @@ struct LoomSlotIndex: Hashable {
         names = d
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:691 ==")
     static func == (a: LoomSlotIndex, b: LoomSlotIndex) -> Bool { true }
+    @available(*, deprecated, message: "DOCREAD Document.swift:692 hash")
     func hash(into h: inout Hasher) {}
 }
 
@@ -712,20 +790,27 @@ final class LoomDocumentFacts {
     private var flags = Cached<[UInt8]>()
     private var secrets = Cached<Set<Int>>()
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:715 tooltipNodes")
     func tooltipNodes(_ find: () -> Set<Int32>?) -> Set<Int32>? { lock.withLock { tooltips.get(find) } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:716 uses")
     func uses(_ keys: [PropKey], _ find: () -> [Bool]) -> Bool {
         lock.withLock {
             let bits = used.value ?? used.get(find)
             return keys.contains { bits[Int($0.rawValue)] }
         }
     }
+    @available(*, deprecated, message: "DOCREAD Document.swift:722 secretSlots")
     func secretSlots(_ find: () -> Set<Int>) -> Set<Int> { lock.withLock { secrets.get(find) } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:723 branches")
     func branches(_ find: () -> [UInt8]) -> [UInt8] { lock.withLock { flags.get(find) } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:724 tooltipScans")
     var tooltipScans: Int { lock.withLock { tooltips.scans } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:725 usedPropScans")
     var usedPropScans: Int { lock.withLock { used.scans } }
 
     private var memos: [String: Any] = [:]
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:729 memo")
     func memo<T>(_ key: String, _ make: () -> T) -> T {
         lock.lock()
         if let stored = memos[key], let known = stored as? T {
@@ -742,20 +827,28 @@ final class LoomDocumentFacts {
 }
 
 struct LoomDocumentFactsBox: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:745 facts")
     let facts = LoomDocumentFacts()
+    @available(*, deprecated, message: "DOCREAD Document.swift:746 bundledBytes")
     var bundledBytes: [UInt8]?
+    @available(*, deprecated, message: "DOCREAD Document.swift:747 ==")
     static func == (a: LoomDocumentFactsBox, b: LoomDocumentFactsBox) -> Bool { true }
+    @available(*, deprecated, message: "DOCREAD Document.swift:748 hash")
     func hash(into h: inout Hasher) {}
 }
 
 package enum LoomSwiftTrial {
+    @available(*, deprecated, message: "DOCREAD Document.swift:752 rustOnly")
     package static let rustOnly = loomRustOnly
     #if DEBUG
+    @available(*, deprecated, message: "DOCREAD Document.swift:754 enabled")
     package static var enabled = rustOnly || ProcessInfo.processInfo.environment["TG_LOOM_SWIFT_OFF"] == "1" && ProcessInfo.processInfo.environment["TG_RUST_UI"] != "0"
     #else
+    @available(*, deprecated, message: "DOCREAD Document.swift:756 enabled")
     package static let enabled = rustOnly
     #endif
     private static let lock = NSLock()
+    @available(*, deprecated, message: "DOCREAD Document.swift:759 write")
     package static func write(_ kind: String, _ page: String, _ caller: String, _ reason: String) -> String? {
         let line = [kind, page, caller, reason].map { $0.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t") + "\n"
         guard let path = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"] else { NSLog("[rust-ui] %@", line); return nil }
@@ -768,43 +861,62 @@ package enum LoomSwiftTrial {
 }
 
 public struct Document: Hashable {
+    @available(*, deprecated, message: "DOCREAD Document.swift:771 magic")
     public static let magic: [UInt8] = Array("LOOM".utf8)
+    @available(*, deprecated, message: "DOCREAD Document.swift:772 formatVersion")
     public static let formatVersion = DecodeLimits.defaults.version
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:774 title")
     public var title: String { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:775 state")
     public var state: [StateSlot] { didSet { slotIndex = LoomSlotIndex(state); facts = LoomDocumentFactsBox() } }
     private var slotIndex: LoomSlotIndex
+    @available(*, deprecated, message: "DOCREAD Document.swift:777 exprs")
     public var exprs: [Expr] { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:778 actions")
     public var actions: [Action] {
         didSet { hasAsyncActions = actions.contains(where: \.isAsync); facts = LoomDocumentFactsBox() }
     }
     private(set) var hasAsyncActions: Bool
+    @available(*, deprecated, message: "DOCREAD Document.swift:782 nodes")
     public var nodes: [Node] { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:783 root")
     public var root: Int32 { didSet { facts = LoomDocumentFactsBox() } }
     private var facts: LoomDocumentFactsBox
+    @available(*, deprecated, message: "DOCREAD Document.swift:785 functions")
     public var functions: [String] { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:786 handlers")
     public var handlers: [Handler] { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:787 sources")
     public var sources: [Source] { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:788 meta")
     public var meta: LoomRecord { didSet { facts = LoomDocumentFactsBox() } }
+    @available(*, deprecated, message: "DOCREAD Document.swift:789 vectors")
     public var vectors: [LoomVector] { didSet { facts = LoomDocumentFactsBox() } }
     private var symbolSlot = LoomDebugSymbolSlot()
+    @available(*, deprecated, message: "DOCREAD Document.swift:791 pageID")
     package var pageID: String {
         get { symbolSlot.pageID ?? rustSignature }
         set { symbolSlot.pageID = newValue }
     }
+    @available(*, deprecated, message: "DOCREAD Document.swift:795 refused")
     package func refused(_ reason: String, _ caller: StaticString, _ id: String) {
         _ = LoomSwiftTrial.write("refused." + reason, pageID, String(describing: caller), id.isEmpty ? "-" : id)
     }
+    @available(*, deprecated, message: "DOCREAD Document.swift:798 rustSignature")
     package var rustSignature: String { "\(nodes.count).\(exprs.count).\(actions.count).\(state.count).\(handlers.count)." + state.prefix(6).map(\.name).joined(separator: ",") }
+    @available(*, deprecated, message: "DOCREAD Document.swift:799 symbols")
     public var symbols: LoomDebugSymbols? {
         get { symbolSlot.symbols }
         set { symbolSlot.symbols = newValue }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:804 init")
     public init(title: String = "", state: [StateSlot] = [], exprs: [Expr] = [], actions: [Action] = [], nodes: [Node] = [], root: Int32 = 0, functions: [String] = [], handlers: [Handler] = [], sources: [Source] = [], meta: LoomRecord = LoomRecord(), vectors: [LoomVector] = []) {
         self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:808 init")
     init(title: String, state: [StateSlot], linked exprs: [Expr], actions: [Action], nodes: [Node], root: Int32, functions: [String], handlers: [Handler], sources: [Source], meta: LoomRecord, vectors: [LoomVector], bundledBytes: [UInt8]? = nil) {
         facts = LoomDocumentFactsBox(bundledBytes: bundledBytes)
         self.vectors = vectors
@@ -822,12 +934,17 @@ public struct Document: Hashable {
         self.root = root
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:825 bundledBytes")
     var bundledBytes: [UInt8]? { facts.bundledBytes }
+    @available(*, deprecated, message: "DOCREAD Document.swift:826 cacheIdentity")
     var cacheIdentity: LoomDocumentFacts { facts.facts }
+    @available(*, deprecated, message: "DOCREAD Document.swift:827 identityToken")
     package var identityToken: AnyObject { facts.facts }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:829 memoized")
     public func memoized<T>(_ key: String, _ make: () -> T) -> T { facts.facts.memo(key, make) }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:831 uses")
     public func uses(_ keys: PropKey...) -> Bool {
         facts.facts.uses(keys) {
             var used = [Bool](repeating: false, count: PropKey.flags.count)
@@ -836,8 +953,10 @@ public struct Document: Hashable {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:839 usedPropScans")
     package var usedPropScans: Int { facts.facts.usedPropScans }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:841 nodes")
     public func nodes(using keys: PropKey...) -> Set<Int32> {
         let fields = memoized("nodePropertyKeys") {
             var raw: [UInt16] = []
@@ -853,6 +972,7 @@ public struct Document: Hashable {
         return Set(ids.prefix(count))
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:856 tooltipNodes")
     package var tooltipNodes: Set<Int32>? {
         let flags = uses(.tooltip) ? branchFlags : []
         return facts.facts.tooltipNodes {
@@ -861,18 +981,25 @@ public struct Document: Hashable {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:864 tooltipNodeScans")
     package var tooltipNodeScans: Int { facts.facts.tooltipScans }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:866 hasAppearanceHandlers")
     package var hasAppearanceHandlers: Bool { uses(.onAppear, .onDisappear) }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:868 hasRowPins")
     package var hasRowPins: Bool { uses(.rowPin) }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:870 hasScrollPaths")
     package var hasScrollPaths: Bool { uses(.scrollPath) }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:872 hasFlightTargets")
     public var hasFlightTargets: Bool { uses(.flightTarget) }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:874 usesFractionalFrames")
     public var usesFractionalFrames: Bool { meta["pixelSnap"] != nil }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:876 branchFlags")
     var branchFlags: [UInt8] {
         facts.facts.branches {
             var input = [root]
@@ -890,16 +1017,19 @@ public struct Document: Hashable {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:893 handlesAppearance")
     package func handlesAppearance(under list: Int32) -> Bool {
         let flags = branchFlags
         return flags.indices.contains(Int(list)) && flags[Int(list)] & 2 != 0
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:898 slot")
     public func slot(named name: String) -> Int? {
         if let names = slotIndex.names { return names[name] }
         return state.firstIndex { $0.name == name }
     }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:903 secretSlots")
     public var secretSlots: Set<Int> {
         facts.facts.secretSlots {
             guard !state.isEmpty, !nodes.isEmpty else { return [] }
@@ -924,8 +1054,10 @@ public struct Document: Hashable {
 }
 
 extension Document {
+    @available(*, deprecated, message: "DOCREAD Document.swift:927 hasKeyFields")
     public var hasKeyFields: Bool { nodes.contains { $0.kind.isKeyField } }
 
+    @available(*, deprecated, message: "DOCREAD Document.swift:929 functionUses")
     var functionUses: [(String, LoomFunction.Kind?)]? {
         memoized("functionUses") {
             let input = Array(encoded())

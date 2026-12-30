@@ -2,14 +2,18 @@ import Foundation
 import LoomCore
 
 public struct LoomServedSource: Equatable {
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:5 id")
     public let id: String
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:6 text")
     public let text: String
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:7 url")
     public let url: URL
 }
 
 public final class LoomSourceCatalog {
     public typealias Validate = (URL, Data) throws -> Void
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:13 maxDepth")
     static let maxDepth = 32
 
     private let lock = NSLock()
@@ -24,6 +28,7 @@ public final class LoomSourceCatalog {
     private static let lockedScreenLock = NSLock()
     private static var lockedScreenStorage: ((String) -> Bool)?
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:27 lockedScreen")
     public static var lockedScreen: ((String) -> Bool)? {
         get {
             lockedScreenLock.lock()
@@ -37,14 +42,17 @@ public final class LoomSourceCatalog {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:40 init")
     public init() {}
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:42 generation")
     public var generation: Int {
         lock.lock()
         defer { lock.unlock() }
         return version
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:48 update")
     public func update(screens next: [String: URL], validate: Validate? = nil) {
         var found: [String: URL] = [:]
         var ambiguous: Set<String> = []
@@ -77,36 +85,42 @@ public final class LoomSourceCatalog {
         lock.unlock()
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:80 moduleIDs")
     public var moduleIDs: [String] {
         lock.lock()
         defer { lock.unlock() }
         return modules.keys.sorted()
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:86 hasModules")
     public var hasModules: Bool {
         lock.lock()
         defer { lock.unlock() }
         return !modules.isEmpty
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:92 isModule")
     public func isModule(_ id: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         return modules[id] != nil
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:98 url")
     public func url(of id: String) -> URL? {
         lock.lock()
         defer { lock.unlock() }
         return screens[id] ?? modules[id]
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:104 validate")
     public var validate: Validate? {
         lock.lock()
         defer { lock.unlock() }
         return check
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:110 source")
     public func source(of id: String) -> LoomServedSource? {
         guard let url = url(of: id) else { return nil }
         let file = url.resolvedFile
@@ -126,6 +140,7 @@ public final class LoomSourceCatalog {
         }
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:129 localImports")
     public static func localImports(in source: String) -> [String] {
         var found: [String] = []
         for line in lines(of: source, startingWith: UInt8(ascii: "i")) {
@@ -143,6 +158,7 @@ public final class LoomSourceCatalog {
         return found
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:146 directImports")
     public func directImports(of id: String) -> [String] {
         lock.lock()
         let started = version
@@ -165,6 +181,7 @@ public final class LoomSourceCatalog {
         return known
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:168 closure")
     public func closure(of id: String) -> Set<String> {
         var seen: Set<String> = []
         var queue = directImports(of: id)
@@ -178,6 +195,7 @@ public final class LoomSourceCatalog {
         return seen
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:181 importers")
     public func importers() -> [String: [String]] {
         lock.lock()
         let missing = unread
@@ -209,10 +227,12 @@ public final class LoomSourceCatalog {
         return built
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:212 importers")
     public func importers(of module: String) -> [String] {
         importers()[module] ?? []
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:216 lockReason")
     public func lockReason(of module: String) -> String? {
         let table = importers()
         lock.lock()
@@ -252,6 +272,7 @@ public final class LoomSourceCatalog {
         return reasons[module]
     }
 
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:255 isSensitive")
     public static func isSensitive(_ source: String) -> Bool {
         lines(of: source, startingWith: UInt8(ascii: "m")).contains { line in
             let compact = line.replacingOccurrences(of: " ", with: "")
@@ -262,6 +283,7 @@ public final class LoomSourceCatalog {
 
 
 extension LoomSourceCatalog {
+    @available(*, deprecated, message: "DOCREAD ModuleCatalog.swift:265 moduleDependents")
     public static func moduleDependents(_ ids: Set<String>, among screens: Set<String>, catalog: LoomSourceCatalog?) -> Set<String> {
         guard let catalog else { return [] }
         let modules = ids.filter { catalog.isModule($0) }
