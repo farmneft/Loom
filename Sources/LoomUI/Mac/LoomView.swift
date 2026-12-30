@@ -611,20 +611,27 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var heldVirtualAccessibilityRowProxy: LoomAccessibilityElement?, heldVisibleAccessibilityRowProxy: LoomAccessibilityElement?
     var accessibilityElements: [ObjectIdentifier: LoomAccessibilityElement] = [:], accessibilityGroupContext: LoomAccessibilityGroupContext?, reorder: LoomReorder?
     var spokenKept: (page: UInt64, sensitive: Bool, roots: [Any])?
-    var revealSession: LoomSwipeSession? { didSet { noteRevealChange() } }
-    var closingReveals: [LoomSwipeSession] = [] { didSet { noteRevealChange() } }
     public var onRevealChange: ((String?) -> Void)?
     private var revealedId: String?
 
     private func noteRevealChange() {
         guard let onRevealChange else { return }
-        let id = (revealSession ?? closingReveals.last)?.element?.style.id
+        let id = pageRow?.id
         guard id != revealedId else { return }
         revealedId = id
         onRevealChange(id)
     }
-    var revealWheel = LoomSwipeWheel<LoomSwipeHeldEvent>(), swipeDrag: LoomSwipeDragSession?
-    weak var revealWheelCandidate: Element?
+    /// The row that the Rust page holds open, and the event it waits with until the wheel shows a direction.
+    var pageRow: (isActive: Bool, isOpen: Bool, isTracked: Bool, hasEdge: Bool, id: String)? { didSet { noteRevealChange() } }
+    var heldRowWheel: LoomSwipeHeldEvent?
+    /// The app's icons on the buttons of swiped rows, by the names under which the page draws them.
+    var rowIcons: [String: (holder: CALayer, icon: LoomRevealIcon)] = [:]
+    var rowIconSerial = 0
+
+    func dropRowIcons() {
+        for (_, entry) in rowIcons { entry.icon.setPlaying(false) }
+        rowIcons = [:]
+    }
     public var allowsRevealDirection: ((CGFloat) -> Bool)?, requiresHorizontalRevealStart = false
     public var onClaimedRevealScroll: ((NSEvent) -> Void)?, revealScrollInverted: (() -> Bool)?
     var revealSampleClock: () -> CFTimeInterval = { CACurrentMediaTime() }
@@ -1299,7 +1306,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if inactivePaused { syncInactivePause() }
         if groupsControls { LoomLayerTransaction.commit() }
         if reorder != nil { syncReorder() }
-        if revealSession != nil || !closingReveals.isEmpty { syncReveal() }
         if !rustOwns { schedulePrefetch() }
         if structural && !accessibilityElements.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
         if !rustOwns, runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
@@ -1407,8 +1413,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.renderObject == nil { return renderer.contentFrame(e) != nil }
         guard let layer = e.renderObject as? LoomLayer, layer.hosted == nil,
               CATransform3DIsIdentity(layer.transform), layer.pressTransform == nil,
-              composer?.hasTween(for: id) != true, revealSession?.row !== layer,
-              !closingReveals.contains(where: { $0.row === layer }) else { return false }
+              composer?.hasTween(for: id) != true else { return false }
         return layer.animationKeys() == nil || layer.animation(forKey: LoomGlassTouch.key) == nil
     }
 
@@ -2657,12 +2662,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers &&
+        guard kind != 0 && rustPress || rustDeferredLayout && (focused == nil || kind == 0 && pageRow?.isActive == true) && pointerLockState == nil && !runtime.lookHandlers &&
               (kind == 2 || hitTestDepthContainerID == nil || trust == .app) &&
               reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
                   || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
-        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil) ?? (false, "", true, false, false)
+        let result = rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
+        // With a field's keyboard the page declines a press beside the open row.
+        if result == nil, kind == 0, focused != nil { return nil }
+        return result ?? (false, "", true, false, false)
     }
 
     private func pressHostedSubview(at point: CGPoint) {
@@ -2709,6 +2717,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let onText = hit.selectable && selectionMouseDown(event, point)
             pressHostedSubview(at: point)
             if glassPull != nil || holdsTab || self.hit(runtime.root, point, { $0.kind == .toggle && !$0.style.disabled }) != nil { watchPress() }
+            // A press on the open row leaves the keyboard where it is: the page asks for no focus there.
+            if !hit.focus, pageRow?.isActive == true { return }
             if usesNativeParagraphTextInteraction, !onText, !event.modifierFlags.contains(.shift) { window?.makeFirstResponder(nil) }
             else if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(point) != true && !preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true) { window?.makeFirstResponder(self) }
             return
@@ -2748,7 +2758,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else { _ = pressText(at: p) }
             return
         }
-        if revealMouseDown(p) { return }
+        // A press the page left alone closes the open row and goes on.
+        if isRevealActive, !isTrackingReveal { closeReveal() }
         if layerScrollMotion.scrollerMouseDown(at: p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseDown(self, at: p, event: event) }) { return }
         if runtime.document.uses(.scene3d), !event.modifierFlags.contains(.control), rustPage?.scenePointer(0, p) != nil {
@@ -2865,7 +2876,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         let p = convert(event.locationInWindow, from: nil)
         if layerScroll?.scrollerMouseDragged(at: p) == true { return }
-        if revealMouseDragged(p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseDragged(self, at: p) }) { return }
         if scenePress { _ = rustPage?.scenePointer(1, p) }
         if dragging?.style.vertical == true { return }
@@ -2953,7 +2963,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if selecting { return }
-        if revealMouseUp(p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseUp(self, at: p) }) { return }
         if scenePress {
             scenePress = false
@@ -3405,7 +3414,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var elementsInUse: [Element] {
-        [focusedInputElement, focused, pressed, dragging, reorder?.row, revealSession?.element,
+        [focusedInputElement, focused, pressed, dragging, reorder?.row,
          activeTextSearches > 0 && textSelection.hasSelection ? textSelection.element : nil].compactMap { $0 }
     }
 
