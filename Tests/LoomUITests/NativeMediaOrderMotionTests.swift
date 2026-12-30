@@ -33,7 +33,7 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
 
     func testDarkMaterialIsTheWholeSystemMaterial() throws {
         let view = try hostedView("Rect().frame(width: 120, height: 30).color(\"clear\").backdrop(material: \"dark\").id(\"m\")", media: { _, _ in nil })
-        let layer = try XCTUnwrap(view.element(id: "m")?.renderObject as? LoomLayer)
+        let layer = try XCTUnwrap(view.mountedLayer("m"))
         let material = try XCTUnwrap(layer.surface?.material)
         XCTAssertEqual(material.key?.material, LoomMaterialTemplates.darkRaw, Self.behaviors[0])
         XCTAssertTrue(LoomMaterialTemplates.isFull(LoomMaterialTemplates.darkRaw), Self.behaviors[0])
@@ -42,7 +42,7 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
 
     func testSelectionMaterialIsTheWholeSystemMaterial() throws {
         let view = try hostedView("Circle().frame(width: 30, height: 30).backdrop(material: \"selection\", appearance: \"dark\").cornerRadius(15).id(\"m\")", media: { _, _ in nil })
-        let layer = try XCTUnwrap(view.element(id: "m")?.renderObject as? LoomLayer)
+        let layer = try XCTUnwrap(view.mountedLayer("m"))
         let material = try XCTUnwrap(layer.surface?.material)
         XCTAssertEqual(material.key?.material, LoomMaterialTemplates.selectionRaw)
         XCTAssertEqual(material.key?.dark, true)
