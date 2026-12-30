@@ -2631,14 +2631,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         Self.scheduleLongPressWork(delay, item)
     }
 
-    private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value], onOpenRow: Bool = false) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
+    private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard kind != 0 && rustPress || rustDeferredLayout && (focused == nil || onOpenRow) && pointerLockState == nil && !runtime.lookHandlers &&
+        guard kind != 0 && rustPress || rustDeferredLayout && (focused == nil || kind == 0 && pageRow?.isActive == true) && pointerLockState == nil && !runtime.lookHandlers &&
               (kind == 2 || hitTestDepthContainerID == nil || trust == .app) &&
               reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
                   || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
-        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil) ?? (false, "", true, false, false)
+        let result = rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
+        // With a field's keyboard the page declines a press beside the open row.
+        if result == nil, kind == 0, focused != nil { return nil }
+        return result ?? (false, "", true, false, false)
     }
 
     private func pressHostedSubview(at point: CGPoint) {
@@ -2678,15 +2681,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             pluginPress = plugins.lazy.compactMap { $0 as? LoomPagePressPlugin }.first { $0.wantsPress(self, at: point) && $0.mouseDown(self, at: point, event: event) }
             if pluginPress != nil { return }
         }
-        let onOpenRow = pageInput && rustPage?.liesOnOpenRow(point) == true
-        if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)], onOpenRow: onOpenRow) {
+        if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             pagePress = .tracking
             if hit.editor, tokenField(at: point) != nil { return }
             if hit.editor, editorMouseDown(event, point) || lazyFieldMouseDown(event, point) { cancelPressForReorder(); return }
             let onText = hit.selectable && selectionMouseDown(event, point)
             pressHostedSubview(at: point)
             if glassPull != nil || holdsTab || self.hit(runtime.root, point, { $0.kind == .toggle && !$0.style.disabled }) != nil { watchPress() }
-            if onOpenRow { return }
+            // A press on the open row leaves the keyboard where it is: the page asks for no focus there.
+            if !hit.focus, pageRow?.isActive == true { return }
             if usesNativeParagraphTextInteraction, !onText, !event.modifierFlags.contains(.shift) { window?.makeFirstResponder(nil) }
             else if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(point) != true && !preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true) { window?.makeFirstResponder(self) }
             return
