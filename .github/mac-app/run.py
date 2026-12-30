@@ -1,0 +1,160 @@
+# Starts the built app on the offline sample account, drives its window and takes pictures.
+import json, os, pathlib, re, shutil, subprocess, sys, time
+
+ROOT = pathlib.Path.cwd()
+LABEL = sys.argv[1]
+SHOTS = pathlib.Path("/Users/runner/shots") / LABEL
+SHOTS.mkdir(parents=True, exist_ok=True)
+TEMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / f"run-{LABEL}"
+shutil.rmtree(TEMP, ignore_errors=True)
+HOME, SEED, APP = TEMP / "home", TEMP / "seed", TEMP / "Telegram.app"
+for part in ("Library/Preferences", "Library/Application Support", "Library/Caches"):
+    (HOME / part).mkdir(parents=True)
+SEED.mkdir()
+BUILT = pathlib.Path(os.environ["DD"]) / "Build/Products/Debug/Telegram.app"
+INPUT = str(TEMP / "input")
+PROFILE = "ci"
+report = open(SHOTS / "report.txt", "w")
+
+
+def say(*parts):
+    print(*parts, flush=True)
+    print(*parts, file=report, flush=True)
+
+
+def run(*args, check=False, **kw):
+    return subprocess.run(list(map(str, args)), capture_output=True, text=True, errors="replace", check=check, timeout=120, **kw)
+
+
+def shaders(folder):
+    for name in ("CallVideoLayer_CallVideoLayer", "MetalEngine_MetalEngine"):
+        for resources in folder.glob(f"**/{name}.bundle/Contents/Resources"):
+            sources = sorted(resources.glob("*.metal"))
+            if sources and not (resources / "default.metallib").exists():
+                run("xcrun", "-sdk", "macosx", "metal", "-std=metal3.2", "-mmacosx-version-min=12.0", "-o", resources / "default.metallib", *sources)
+
+
+def sign(copy):
+    # Ad-hoc, as tools/farm does: own frameworks, and helpers keep their sandbox entitlement.
+    for file in [copy / "Contents/MacOS/Telegram", *copy.glob("Contents/MacOS/*.dylib"), *copy.glob("Contents/XPCServices/*/Contents/MacOS/*")]:
+        listing = run("otool", "-l", file).stdout
+        for path in dict.fromkeys(re.findall(r"cmd LC_RPATH\n.*\n\s+path (\S+)", listing)):
+            if "/Build/Products/" in path:
+                run("install_name_tool", "-delete_rpath", path, file)
+    for binary in [*copy.glob("Contents/Frameworks/*"), *copy.glob("Contents/MacOS/*.dylib")]:
+        run("codesign", "--force", "-s", "-", binary)
+    for helper in copy.glob("Contents/XPCServices/*.xpc"):
+        entitlements = ROOT / "Telegram-Mac" / helper.stem / f"{helper.stem}.entitlements"
+        run("codesign", "--force", "-s", "-", *(["--entitlements", entitlements] if entitlements.exists() else []), helper)
+    for extension in copy.glob("Contents/PlugIns/*.appex"):
+        run("codesign", "--force", "-s", "-", extension)
+    say("codesign", run("codesign", "--force", "-s", "-", copy).returncode)
+
+
+def tgdev(*args):
+    env = dict(os.environ, HOME=str(HOME), TG_ISOLATED_PROFILE=PROFILE)
+    done = run(sys.executable, "-B", ROOT / "tools/tgdev/tgdev", *args, env=env)
+    return done.returncode, done.stdout + done.stderr
+
+
+def window():
+    done = run(INPUT, "window", app.pid)
+    return [int(v) for v in done.stdout.split()] if done.returncode == 0 else None
+
+
+def shot(name):
+    info = window()
+    if info:
+        run("screencapture", "-x", "-o", f"-l{info[0]}", SHOTS / f"{name}.png")
+    else:
+        run("screencapture", "-x", SHOTS / f"{name}-screen.png")
+    tgdev("shot", "-o", SHOTS / f"{name}-inapp.png")
+    say("shot", name, "window", info)
+
+
+def elements():
+    code, text = tgdev("--json", "tree", "--limit", "4000", "--tokens", "64000")
+    if code:
+        say("tree failed", text[:300])
+        return []
+    return [e for view in json.loads(text).get("loom", []) for e in view.get("elements", []) if e.get("visible", True) and not e.get("offscreen")]
+
+
+def screen_point(frame, fx=0.5, fy=0.5):
+    info = window()
+    return info[1] + frame[0] + frame[2] * fx, info[2] + frame[1] + frame[3] * fy
+
+
+def input_(*args):
+    done = run(INPUT, *args)
+    say("input", *args, "->", done.returncode, done.stderr.strip()[:200])
+    time.sleep(1.5)
+
+
+run("swiftc", "-O", ".github/mac-app/input.swift", "-o", INPUT, check=True)
+say(run(INPUT, "check").stdout.strip())
+shutil.copytree(BUILT, APP, symlinks=True)
+shaders(APP / "Contents/Resources")
+sign(APP)
+env = dict(os.environ, CFFIXED_USER_HOME=str(HOME), TG_ISOLATED_PROFILE=PROFILE, TG_OFFLINE_SEED=str(SEED),
+           TG_OFFLINE_SEED_MESSAGES="1", TG_OFFLINE_SEED_ONLINE="1", TG_OFFLINE_SEED_CHATS="40")
+log = open(SHOTS / "app.log", "w")
+app = subprocess.Popen([str(APP / "Contents/MacOS/Telegram"), "-DevInspectorEnabled", "YES", "-DevInspectorAllowInput", "YES",
+                        "-ApplePersistenceIgnoreState", "YES"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, cwd=TEMP)
+ok = False
+try:
+    for _ in range(180):
+        if app.poll() is not None or tgdev("ping")[0] == 0:
+            break
+        time.sleep(1)
+    time.sleep(25)
+    if app.poll() is not None:
+        say("the app ended with", app.returncode)
+        raise SystemExit(1)
+    say("windows", tgdev("windows")[1][:1000])
+    run("osascript", "-e", f'tell application "System Events" to set frontmost of (first process whose unix id is {app.pid}) to true')
+    time.sleep(2)
+    run("screencapture", "-x", SHOTS / "00-screen.png")
+    shot("01-list")
+    (SHOTS / "01-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
+
+    rows = elements()
+    lab = next((e for e in rows if "Message Lab" in e.get("text", "")), None)
+    if lab and window():
+        input_("click", *screen_point(lab["frame"]))
+    else:
+        say("no Message Lab row; opening by route")
+        say(tgdev("open", f"chat:{(1 << 32) + 7770100}")[1][:300])
+    time.sleep(4)
+    shot("02-chat")
+    (SHOTS / "02-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
+
+    info = window()
+    # The field is at the bottom of the chat column.
+    field = (info[1] + info[3] * 0.62, info[2] + info[4] - 26)
+    input_("click", *field)
+    input_("type", "Hello from CI")
+    shot("03-typed")
+    time.sleep(0.6)
+    shot("03-typed-b")
+
+    middle = (info[1] + info[3] * 0.65, info[2] + info[4] * 0.45)
+    input_("scroll", *middle, 0, 400)
+    time.sleep(2)
+    shot("04-scrolled")
+
+    row = (info[1] + min(200, info[3] * 0.2), info[2] + 180)
+    gesture = subprocess.Popen([INPUT, "scroll", str(row[0]), str(row[1]), "-120", "0", "hold"])
+    time.sleep(2)
+    shot("05-swipe-held")
+    gesture.wait(timeout=30)
+    time.sleep(2)
+    shot("06-swipe-released")
+    ok = app.poll() is None
+    say("app alive at the end:", ok)
+finally:
+    if app.poll() is None:
+        app.kill()
+    for crash in (pathlib.Path.home() / "Library/Logs/DiagnosticReports").glob("Telegram*"):
+        shutil.copy(crash, SHOTS)
+sys.exit(0 if ok else 1)

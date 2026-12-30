@@ -1,0 +1,114 @@
+name: Mac app
+
+# This branch holds only the workflow; it lives in the Loom fork because pushes to the app fork start no runs.
+# Builds the real Telegram.app, starts it on the offline sample account and takes pictures of its window.
+# The Loom revisions to try are in .github/mac-app/loom.txt (or the `loom` input).
+on:
+  push:
+    branches: ['ci-mac-app*']
+  workflow_dispatch:
+    inputs:
+      loom:
+        description: 'Lines "label owner/repo ref", ";" between them. "label pinned" is the pinned Loom.'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  CARGO_PROFILE_RELEASE_STRIP: "false"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  APP_REF: d09ae73338c9e6f97fc357e067a7020762b3d639
+  IOS_SHA: 5f7947b46c000cf58a7e8960cf1ceb45c7fda9f6
+  DD: /Users/runner/loom-dd
+  NATIVE: /Users/runner/loom-native
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: ${{ env.APP_REF }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: _ctl
+          persist-credentials: false
+      - run: mkdir -p .github && cp -R _ctl/.github/mac-app .github/ && rm -rf _ctl
+      - name: Sources
+        run: |
+          df -h / | tail -1; sw_vers -productVersion; xcodebuild -version; sysctl -n hw.ncpu hw.memsize
+          sudo rm -rf /Library/Developer/CoreSimulator/Volumes/* "$HOME/Library/Android" 2>/dev/null || true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          retry() { for try in 1 2 3 4; do "$@" && return 0; sleep $((try * 10)); done; return 1; }
+          retry git submodule update --init --recursive --depth 1 --jobs 6 packages/Loom submodules/Sparkle submodules/libprisma \
+            submodules/nova submodules/tg_owt submodules/tgcalls submodules/tinyasr submodules/tlottie third-party/twidget third-party/widget-sandbox
+          git submodule init submodules/telegram-ios
+          git init -q submodules/telegram-ios
+          git -C submodules/telegram-ios remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          retry git -C submodules/telegram-ios fetch -q --depth 1 origin "$IOS_SHA"
+          git -C submodules/telegram-ios checkout -q --detach FETCH_HEAD
+          retry git -C submodules/telegram-ios submodule update --init --recursive --depth 1 --jobs 6
+          df -h / | tail -1
+      - name: Fingerprint native inputs
+        id: key
+        run: |
+          echo "key=native-$(uname -m)-$IOS_SHA-$(xcodebuild -version | shasum | cut -c1-8)-$(git ls-tree HEAD submodules/ third-party/ core-xprojects/ scripts/configure_frameworks.sh scripts/framework-inputs.sh scripts/sync-headers.sh scripts/prepare-telegram-api.py scripts/prepare-flat-serialization.py scripts/prepare-lean-sync-core.py scripts/flatc | shasum -a 256 | cut -c1-20)" >> "$GITHUB_OUTPUT"
+      - run: brew install --quiet meson nasm yasm autoconf automake libtool pkg-config ninja cmake
+      - id: native
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NATIVE }}
+          key: ${{ steps.key.outputs.key }}
+      - name: Build native libraries
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          export BUILD_TIMING_LOG="$RUNNER_TEMP/timing.tsv"
+          bash scripts/configure_frameworks.sh > "$RUNNER_TEMP/native.log" 2>&1 || { grep -E '(error|fatal)[: ]' "$RUNNER_TEMP/native.log" | sort -u | cut -c1-300 | head -40; tail -60 "$RUNNER_TEMP/native.log" | cut -c1-300; exit 1; }
+          cat "$BUILD_TIMING_LOG"
+          mkdir -p "$NATIVE"
+          python3 -I .github/mac-app/pack.py "$NATIVE/native.tar"
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NATIVE }}
+          key: ${{ steps.key.outputs.key }}
+      - name: Unpack native libraries
+        if: steps.native.outputs.cache-hit == 'true'
+        run: tar -xf "$NATIVE/native.tar"
+      - run: rm -rf "$NATIVE"; df -h / | tail -1
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DD }}
+          key: app-${{ steps.key.outputs.key }}-${{ github.run_id }}
+          restore-keys: app-${{ steps.key.outputs.key }}-
+      - name: Build and run
+        env:
+          LOOM_INPUT: ${{ inputs.loom }}
+        run: python3 -I .github/mac-app/main.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: /Users/runner/shots
+          if-no-files-found: ignore
+      - name: Trim DerivedData
+        if: always()
+        run: |
+          rm -rf "$DD/Index.noindex" "$DD/Logs"
+          du -sh "$DD" 2>/dev/null || true; du -sh "$DD"/*/* 2>/dev/null || true
+      - if: always() && steps.key.outputs.key != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DD }}
+          key: app-${{ steps.key.outputs.key }}-${{ github.run_id }}
