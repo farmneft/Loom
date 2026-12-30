@@ -1,0 +1,18 @@
+name: Mac check
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ls /Applications | grep Xcode; swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - run: bash Scripts/build-rust.sh
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Compiling|Build" | tail -60
+      - if: always()
+        run: grep -E "error:" build.log | sort -u | head -60
+      - run: swift test --skip-build --filter 'Loom2DTests|TextFieldRulesTests|TextFilter|RegexBoundaryTests|RegexCountedTests|RegexCategoryTests|EffectBudgetTests|RuntimeParserTests|PluginSecurityTests' 2>&1 | grep -vE "^Test Case .*(started|passed)" | tail -80
