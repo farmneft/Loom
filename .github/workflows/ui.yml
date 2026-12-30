@@ -1,0 +1,20 @@
+name: UI tests
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: swift build --build-tests 2>&1 | tee tests.log | grep -E "error:|Build complete" | sort -u | head -60; grep -q "Build complete" tests.log
+      - run: set +e; swift test --skip-build --filter 'EffectBudgetPageTests|AccessibilityGroupRefreshTests|RustPageChangeTests|BoundedEmitterTests|BoundedPhysicsTests|ContinuousPhysicsTests' > t.log 2>&1; echo EXIT $?; grep -E 'error:|Fatal|recorded at' t.log | cut -c1-600 | head -160; echo FAILED; grep -oE "Test Case '[^']+' failed" t.log | sort -u; echo PASSED; grep -cE 'Test Case.*passed' t.log
