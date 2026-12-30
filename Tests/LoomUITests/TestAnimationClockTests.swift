@@ -86,6 +86,8 @@ final class TestAnimationClockTests: XCTestCase {
         ZStack(alignment: .topLeading) {
             ZStack { Rect().fill("red").frame(width: 20, height: 20).blur(open ? 0 : 10).animation(duration: 1, curve: "linear").id("content") }
                 .frame(width: 80, height: 80).offset(x: 40, y: 10)
+            ZStack {}.frame(width: 80, height: 80).cornerRadius(open ? 10 : 40).glass().offset(x: 120, y: 10)
+                .animation(duration: 1, curve: "linear").id("glass")
         }.frame(width: 200, height: 100)
         """)
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
@@ -102,6 +104,11 @@ final class TestAnimationClockTests: XCTestCase {
         XCTAssertNotEqual(halfway.dataProvider?.data as Data?, before.dataProvider?.data as Data?)
         let content = try XCTUnwrap(view.rustPage?.layers(id: "content").first)
         XCTAssertEqual(LoomBlur.radius(try XCTUnwrap(LoomLayerCopy(content, presentation: true)).make()), 5, accuracy: 0.5)
+        let pane = try XCTUnwrap(view.mountedLayer("glass"))
+        XCTAssertEqual((pane.presentation() ?? pane).cornerRadius, 25, accuracy: 1.5)
+        func radii(_ layer: CALayer) -> [CGFloat] { [layer.cornerRadius] + (layer.sublayers ?? []).flatMap(radii) }
+        let drawn = radii(try XCTUnwrap(pane.surface?.glass).root)
+        XCTAssertTrue(drawn.contains { abs($0 - 25) <= 1.5 }, "\(drawn)")
     }
 
     @MainActor func testShaderPhaseStartsWhenCreated() throws {
