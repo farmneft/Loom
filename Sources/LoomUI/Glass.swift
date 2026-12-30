@@ -306,7 +306,7 @@ extension LoomGlassHost {
         if resized { slot.resizeWrapper(size) }
         if LoomHostedGlassPoolPolicy.needsUpdate(blends: false, resized: resized, specChanged: slot.spec != spec,
                                                  generationChanged: slot.generation != themeGeneration) {
-            let morphs = resized && slot.size != .zero && l.animating
+            let morphs = (resized || slot.spec?.radius != spec.radius) && slot.size != .zero && l.animating
             if morphs, !s.pathData.isEmpty, let curve = l.curve {
                 let held = LoomHostedGlassPoolPolicy.heldSize(current: slot.heldSize ?? slot.size, target: size)
                 slot.glass.update(spec, size: held, transition: nil)

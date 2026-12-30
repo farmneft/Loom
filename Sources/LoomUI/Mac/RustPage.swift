@@ -954,20 +954,27 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private func surface(_ id: UInt64, _ rows: [LoomElementRow], _ frame: CGRect, group: Bool) -> CALayer? {
         guard let row = rows.first else { return nil }
         var style = Style()
-        for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .glassGroup || key == .clip || key == .mask { style.apply(key, value) }
-        let descriptor = LoomBackdropStyle(style), layer = drawn[id]?.layer as? LoomLayer ?? LoomLayer()
+        for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .glassGroup || key == .clip || key == .mask || key == .animation { style.apply(key, value) }
+        let held = drawn[id]?.layer as? LoomLayer
+        let descriptor = LoomBackdropStyle(style), layer = held ?? LoomLayer()
         layer.bounds.size = frame.size
         if group {
             view.renderer.applyGlassGroup(layer, spacing: descriptor.glassGroup)
             return layer
         }
         let corners = LoomCornerRadii(descriptor.corners, fallback: descriptor.cornerRadius)
-        layer.cornerRadius = min(corners?.uniform ?? descriptor.cornerRadius, min(frame.width, frame.height) / 2)
+        let radius = min(corners?.uniform ?? descriptor.cornerRadius, min(frame.width, frame.height) / 2)
+        // A pane on screen takes new corners along its animation, and so does the glass in it.
+        let turns = held != nil && layer.cornerRadius != radius ? style.motionCurve : nil
+        if let curve = turns { layer.add(curve.animation(keyPath: "cornerRadius", from: (layer.presentation() ?? layer).cornerRadius), forKey: "cornerRadius") }
+        layer.cornerRadius = radius
         layer.setMaskedCorners(corners?.maskedCorners ?? LoomCornerRadii.all)
         layer.setCornerCurve(continuous: corners?.continuous == true)
         layer.contentsScale = view.themeScale
         layer.masksToBounds = style.clip
+        (layer.animating, layer.curve) = (turns != nil, turns)
         view.renderer.applyBackdropSurface(layer, descriptor)
+        layer.animating = false
         return layer
     }
 

@@ -86,6 +86,10 @@ final class TestAnimationClockTests: XCTestCase {
         ZStack(alignment: .topLeading) {
             ZStack { Rect().fill("red").frame(width: 20, height: 20).blur(open ? 0 : 10).animation(duration: 1, curve: "linear").id("content") }
                 .frame(width: 80, height: 80).offset(x: 40, y: 10)
+            ZStack {}.frame(width: 80, height: 80).cornerRadius(open ? 10 : 40).glass().offset(x: 120, y: 10)
+                .animation(duration: 1, curve: "linear").id("glass")
+            ZStack { ZStack {}.frame(width: 40, height: 40).cornerRadius(open ? 2 : 20).glass().id("still") }
+                .frame(width: 40, height: 40).offset(y: 60).animation(duration: 1, curve: "linear")
         }.frame(width: 200, height: 100)
         """)
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, rendersInitially: false)
@@ -102,6 +106,15 @@ final class TestAnimationClockTests: XCTestCase {
         XCTAssertNotEqual(halfway.dataProvider?.data as Data?, before.dataProvider?.data as Data?)
         let content = try XCTUnwrap(view.rustPage?.layers(id: "content").first)
         XCTAssertEqual(LoomBlur.radius(try XCTUnwrap(LoomLayerCopy(content, presentation: true)).make()), 5, accuracy: 0.5)
+        func radii(_ layer: CALayer) -> [CGFloat] { [layer.cornerRadius] + (layer.sublayers ?? []).flatMap(radii) }
+        func corners(_ id: String) throws -> [CGFloat] {
+            radii(try XCTUnwrap(LoomLayerCopy(try XCTUnwrap(view.mountedLayer(id)), presentation: true)).make())
+        }
+        let turning = try corners("glass")
+        XCTAssertEqual(turning[0], 25, accuracy: 1.5, "the pane")
+        XCTAssertTrue(turning.dropFirst().contains { abs($0 - 25) <= 1.5 }, "the glass in it: \(turning)")
+        // A parent's animation is not the view's own, as for the shapes Rust draws: the corners are there at once.
+        XCTAssertEqual(try corners("still")[0], 2, accuracy: 0.5)
     }
 
     @MainActor func testShaderPhaseStartsWhenCreated() throws {
