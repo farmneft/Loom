@@ -1,0 +1,19 @@
+name: UI tests
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: swift build > b.log 2>&1; echo EXIT $?; grep -E 'error:' b.log | sort -u | head -20; echo READERS; grep -aE 'warning:.*DOCREAD' b.log | sed 's|.*/Loom/Loom/||' | sort -u
