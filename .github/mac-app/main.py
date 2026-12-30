@@ -66,7 +66,7 @@ def build(label):
     with open(SHOTS / "times.txt", "a") as handle:
         handle.write(line + "\n")
     if code != 0:
-        errors = list(dict.fromkeys(l[:400] for l in text.splitlines() if re.search(r"(error|fatal error): |Undefined symbol|referenced from", l)))
+        errors = list(dict.fromkeys(l[:400] for l in text.splitlines() if re.search(r"(error|fatal error)(\[E\d+\])?: |Undefined symbol|referenced from", l)))
         (SHOTS / f"errors-{label}.txt").write_text("\n".join(errors[:200]) + "\n\n" + "\n".join(l[:400] for l in text.splitlines()[-60:]))
         print("\n".join(errors[:40]) or text[-4000:])
     return code == 0
@@ -85,6 +85,9 @@ def main():
             sh("git", "-C", "packages/Loom", "fetch", "-q", f"https://github.com/{entry[1]}.git", entry[2])
             sh("git", "-C", "packages/Loom", "checkout", "-q", "-f", "FETCH_HEAD")
         print(label, out("git", "-C", "packages/Loom", "log", "-1", "--format=%H %cI %s"), flush=True)
+        # The app's lock file fits the Loom it pins; another Loom can add or drop crates.
+        sh("cargo", "metadata", "--format-version", "1", cwd="rust", stdout=subprocess.DEVNULL)
+        print(out("git", "diff", "--stat", "--", "rust/Cargo.lock"), flush=True)
         if not build(label):
             failed = True
             continue
