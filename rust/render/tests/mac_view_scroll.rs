@@ -7,7 +7,7 @@ pub mod desktop_input;
 use desktop_input::{Screen, at};
 use loom_runtime::{
     controls::Point,
-    display::{Effect, Step},
+    display::{Effect, Op, Step},
     layout::box_model::Size,
     model::{Frame, Trust},
     page::{Page, Surface},
@@ -307,4 +307,57 @@ ScrollView {
         let shown = 900_f64.min(end + 900. - screen.offset("list").y);
         assert!(shown - lowest <= 10., "jump {k}: rows end at {lowest} of {shown}");
     }
+}
+
+// testTextIsDrawnBeforeAFlingBringsItIntoView
+#[test]
+fn text_is_drawn_before_a_fling_brings_it_into_view() {
+    let source = r#"
+ScrollView {
+    List(spacing: 0) {
+        for i in range(2000) key i {
+            if i % 25 == 0 { Text("Section \(i)").font(size: 12).padding(6).fillWidth().background(.surface).sticky() }
+            else {
+                HStack(spacing: 8) {
+                    VStack(spacing: 3, alignment: .leading) { Text("Title \(i)").font(size: 14, weight: "semibold"); Text("Details of the row \(i)").font(size: 13) }.grow()
+                    Progress(0.5).frame(width: 40)
+                }.padding(9).fillWidth()
+            }
+        }
+    }
+}.id("list")
+"#;
+    let mut screen = drawing_screen(source, size(320., 600.));
+    let point = at(100., 100.);
+    let start = screen.offset("list").y;
+    for step in 0..66 {
+        let delta = if step < 7 { -120. } else { -120. * 0.95_f64.powi(step - 7) };
+        screen.scroll(point, 0., delta, true);
+        screen.frame();
+        let texts = texts(&screen);
+        let shown: Vec<_> = texts.iter().filter(|frame| frame.y < 600. && frame.y + frame.height > 0.).collect();
+        assert!(shown.len() > 10, "frame {step}: {shown:?}");
+        let highest = shown.iter().map(|frame| frame.y).fold(600., f64::min);
+        let lowest = shown.iter().map(|frame| frame.y + frame.height).fold(0., f64::max);
+        assert!(highest < 60. && lowest > 540., "frame {step}: text from {highest} to {lowest}");
+    }
+    assert!(screen.offset("list").y - start > 2000.);
+}
+
+/// The frames of the texts the page draws, with the moves of their groups.
+fn texts(screen: &Screen) -> Vec<Frame> {
+    let snapshot = screen.page.snapshot().unwrap();
+    let commands = &snapshot.display.drawing().unwrap().commands;
+    let mut frames = Vec::new();
+    for (index, command) in commands.iter().enumerate() {
+        let Step::Content(Op::Text { mut frame, .. }) = command.step else { continue };
+        for (at, group) in commands[..index].iter().enumerate() {
+            let Step::Group { effect: Effect::Transform(by), end } = group.step else { continue };
+            if at < index && index < end as usize {
+                frame = Frame { x: by.a * frame.x + by.tx, y: by.d * frame.y + by.ty, width: by.a * frame.width, height: by.d * frame.height };
+            }
+        }
+        frames.push(frame);
+    }
+    frames
 }
