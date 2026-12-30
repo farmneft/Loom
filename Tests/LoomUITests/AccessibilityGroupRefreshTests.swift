@@ -124,8 +124,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                 Text("").secretText("word")
                 \(extra)
             }
-            """), context: context, frame: frame, trust: .app)
-            if !presented { view.effectBudget = .plugin }
+            """), context: context, frame: frame, trust: .app, rendersInitially: false)
+            LoomRustPage.isOn = presented
+            defer { LoomRustPage.isOn = true }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.setSecretText(" s3cret ", for: "word")
@@ -306,8 +307,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             Button("Off") { count = count + 1000 }.disabled(true).id("off")
             Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
         }
-        """), frame: frame, trust: .app)
-        view.effectBudget = .plugin
+        """), frame: frame, trust: .app, rendersInitially: false)
+        LoomRustPage.isOn = false
+        defer { LoomRustPage.isOn = true }
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -467,12 +469,14 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                 Button("Count \\(count)") { count = count + 1 }
             }
             """), frame: frame, trust: .app, rendersInitially: rendersLive)
-            if !rendersLive { view.effectBudget = .plugin }
+            if !rendersLive { LoomRustPage.isOn = false }
+            defer { LoomRustPage.isOn = true }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.updateNow()
             if rendersLive {
-                view.effectBudget = .plugin
+                LoomRustPage.isOn = false
+                view.discardDrawing(view.runtime.root)
                 view.updateNow()
                 XCTAssertEqual(view.accessibilityChildren()?.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() }, ["Count 0"])
                 view.runtime.set("count", .int(1))
@@ -495,8 +499,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             Text("Title")
             Button("Open") { taps = taps + 1 }
         }
-        """), frame: frame, trust: .app)
-        view.effectBudget = .plugin
+        """), frame: frame, trust: .app, rendersInitially: false)
+        LoomRustPage.isOn = false
+        defer { LoomRustPage.isOn = true }
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -518,8 +523,9 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                 Button { HStack { Text("Row"); Text("Note").focusable(true).id("note") } }
                 Button { HStack { Text("Typed"); TextField("Extra", text: $a).id("typed").frame(width: 80) } }
             }
-            """), frame: frame, trust: .app)
-            if !presented { view.effectBudget = .plugin }
+            """), frame: frame, trust: .app, rendersInitially: false)
+            LoomRustPage.isOn = presented
+            defer { LoomRustPage.isOn = true }
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.updateNow()
