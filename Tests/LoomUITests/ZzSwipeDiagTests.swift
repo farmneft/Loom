@@ -25,7 +25,7 @@ final class ZzSwipeDiagTests: RustPageTestCase {
                             guard let play = layer.animation(forKey: key) as? CAKeyframeAnimation, let values = play.values as? [NSNumber] else { return key }
                             return "\(key) \(values.first?.doubleValue ?? 0)>\(values.last?.doubleValue ?? 0) d\(play.duration) add\(play.isAdditive)"
                         }
-                        found.append("[tx \(tx) shown \(shown) x \(layer.frame.minX) w \(layer.frame.width) \(ends.joined(separator: ","))]")
+                        found.append("[id \(layer.value(forKey: "diagId") ?? "-") parent \(layer.superlayer?.value(forKey: "diagId") ?? "-") children \(layer.sublayers?.count ?? 0) tx \(tx) shown \(shown) x \(layer.frame.minX) w \(layer.frame.width) \(ends.joined(separator: ","))]")
                     }
                     layer.sublayers?.forEach(walk)
                 }

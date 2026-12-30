@@ -3222,6 +3222,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.zPosition = s->radii[0];
             layer.doubleSided = !(s->flags & (1 << 8));
             layer.anchorPoint = CGPointMake(s->color[0], s->color[1]);
+            [layer setValue:@(identifier) forKey:@"diagId"];
+            NSLog(@"diag objc set id=%llu tx=%f bytes=%lu", (unsigned long long)identifier, (double)s->args[4], (unsigned long)length);
             CGFloat dx = bounds.size.width * s->color[0], dy = bounds.size.height * s->color[1];
             layer.affineTransform = CGAffineTransformMake(s->args[0],s->args[1],s->args[2],s->args[3],
                 s->args[4] + (s->args[0] - 1) * dx + s->args[2] * dy, s->args[5] + s->args[1] * dx + (s->args[3] - 1) * dy);

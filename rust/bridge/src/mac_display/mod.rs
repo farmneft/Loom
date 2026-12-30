@@ -3710,8 +3710,10 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         if Some(stamp) == state.stamp
             && state.media_fades.iter().all(|&(e, level)| s.layout.moving_opacity(e) == Some(level))
         {
+            eprintln!("diag present skipped rev={}", s.revision);
             return Some((stamp, None));
         }
+        eprintln!("diag present rev={}", s.revision);
         let state = &mut *state;
         if state.stamp.is_none_or(|stamp| stamp.0 != s.session_id) { state.panels = Default::default(); }
         state.files.prepare(&s, &mut state.pictures, true,
@@ -3849,6 +3851,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
             let protected = Style { kind: CAPTURE, ..Style::default() };
             for (at, ((id, _), &removed)) in old.iter().zip(&state.gone).enumerate() {
                 if removed {
+                    eprintln!("diag remove id={id}");
                     let style = if state.previous.protected(at) { &protected } else { &empty.style };
                     send_style(sink, ctx, 4, *id, style);
                 }
@@ -3856,6 +3859,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         }
         for &idx in &state.changes {
             let (id, n) = &next.nodes[idx];
+            if n.style.kind == 6 { eprintln!("diag send id={id} tx={} loops={}", n.style.args[4], n.looped.is_some()); }
             if n.style.kind == 9 && !renewed
                 && let Some(before) = next.places[idx].1
             {

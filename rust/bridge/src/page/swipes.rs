@@ -295,6 +295,7 @@ pub(super) fn give_icons(live: &mut super::LivePage, icons: &[Input<'_>]) -> Opt
 
 pub(super) fn step_rows(live: &mut super::LivePage, now: f64) -> Option<()> {
     let steps = live.page.take_row_steps();
+    eprintln!("diag step now={now:.3} hosted_surface={} steps={steps:?}", !live.surface.renders_frames);
     let inputs: Vec<_> = steps.into_iter().map(|step| TimedInput { time: now, event: Control::StepRow(step) }).collect();
     step(live, now, &inputs)
 }

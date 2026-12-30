@@ -171,6 +171,7 @@ impl RowFlight {
             return;
         }
         let settles = hosted && !run.motion.is_at_rest() && run.motion.state() != SwipeState::Dragging;
+        eprintln!("diag plan now={now:.3} hosted={hosted} rest={} state={:?} value={:.3} target={:.3} active={} settles={settles}", run.motion.is_at_rest(), run.motion.state(), run.motion.body().value, run.motion.body().target, self.active);
         self.settle = settles.then(|| Settle::plan(&self.layout, &run.motion, run.changes, now));
     }
 
@@ -869,6 +870,7 @@ impl PageLayout {
     pub(crate) fn tick_rows(&mut self, now: f64) {
         self.row_flights.retain_mut(|r| {
             r.row.tick(now);
+            if r.row.run.motion.state() == SwipeState::Closed { eprintln!("diag drop now={now:.3}"); }
             r.row.run.motion.state() != SwipeState::Closed
         });
     }
