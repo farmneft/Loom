@@ -35,9 +35,9 @@ final class SkinRulesCompareTests: XCTestCase {
             let swift = Self.permits(decoded, replacing: replacing)
             let plain = LoomRustSession(document: decoded, trust: .untrusted)
             // A page that does not open without a set has nothing to compare.
-            guard plain.exceeded == nil, !plain.pageRefused else { unopened += 1; continue }
+            guard plain.exceeded == nil, plain.failure == nil else { unopened += 1; continue }
             let session = LoomRustSession(document: decoded, trust: .untrusted, pageRules: set)
-            let rust = session.exceeded == nil && !session.pageRefused
+            let rust = session.exceeded == nil && session.failure == nil
             compared += 1
             if !swift { refused += 1 }
             if swift != rust { differences.append("\(set) \(name): Swift \(swift), Rust \(rust) \(session.exceeded ?? "")") }
