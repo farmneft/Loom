@@ -31,12 +31,13 @@ final class ImageIdentityHandoffTests: XCTestCase {
 
     private let document = try! ImageIdentityHandoffTests.fixture("handoff-document")
 
+    /// The page draws the image into a layer of its own tree: the runtime's elements hold none.
     private func imageLayer(_ view: LoomView) -> CALayer? {
-        var found: CALayer?
-        view.runtime.root.forEachDescendant { element in
-            if found == nil, element.kind == .image { found = element.renderObject as? CALayer }
+        func find(_ layer: CALayer) -> CALayer? {
+            if layer is ImageLayer { return layer }
+            return (layer.sublayers ?? []).lazy.compactMap(find).first
         }
-        return found
+        return view.rustPage?.shownContent.flatMap(find)
     }
 
     private func view(_ images: Source) throws -> LoomView {
@@ -164,11 +165,11 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testAListRowThatIsAnImageStaysAttachedAcrossAnUpdate() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-a-list-row-that-is-an-image-stays-attached-across-an-update"), width: 180, height: 100, images: images)
-        let layer = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
         XCTAssertNotNil(layer.superlayer?.superlayer)
         view.runtime.set("name", .string("peer:2"))
         view.updateNow()
-        XCTAssertTrue(view.element(id: "avatar")?.renderObject === layer)
+        XCTAssertTrue(imageLayer(view) === layer)
         XCTAssertTrue(layer.contents as AnyObject? === FakeImageSource.image("peer:2"))
         XCTAssertNotNil(layer.superlayer?.superlayer)
     }
@@ -180,10 +181,10 @@ final class ImageIdentityHandoffTests: XCTestCase {
         second.keepsShown = true
         let view = try rendered(Self.fixture("handoff-changing-provider-does-not-offer-the-previous-providers-avatar"), width: 180, height: 100, images: first)
         let previous = try XCTUnwrap(first.loads.first)
-        XCTAssertTrue((view.element(id: "avatar")?.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("peer:1"))
+        XCTAssertTrue((imageLayer(view) as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("peer:1"))
         view.images = second
         view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view) as? ImageLayer)
         XCTAssertEqual(first.cancelled, ["peer:1"])
         XCTAssertEqual(second.loads.count, 1)
         XCTAssertNil(second.shown.first ?? nil)
