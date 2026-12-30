@@ -64,7 +64,20 @@ jobs:
         id: key
         run: |
           echo "key=native-$(uname -m)-$IOS_SHA-$(xcodebuild -version | shasum | cut -c1-8)-$(git ls-tree HEAD submodules/ third-party/ core-xprojects/ scripts/configure_frameworks.sh scripts/framework-inputs.sh scripts/sync-headers.sh scripts/prepare-telegram-api.py scripts/prepare-flat-serialization.py scripts/prepare-lean-sync-core.py scripts/flatc | shasum -a 256 | cut -c1-20)" >> "$GITHUB_OUTPUT"
-      - run: brew install --quiet meson nasm yasm autoconf automake libtool pkg-config ninja cmake
+      - name: Build tools
+        # Homebrew has few bottles for Intel: meson and cmake from source took over an hour.
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          have() { command -v "$1" >/dev/null || brew list --versions "$1" >/dev/null 2>&1; }
+          for tool in meson ninja cmake; do
+            have $tool || { python3 -m venv "$HOME/tools" && "$HOME/tools/bin/pip" install -q $tool && sudo ln -sf "$HOME/tools/bin/$tool" /usr/local/bin/$tool; }
+          done
+          for tool in nasm yasm autoconf automake libtool pkgconf; do
+            have $tool || brew install --quiet $tool
+          done
+          for tool in meson ninja cmake nasm yasm autoconf automake glibtool pkg-config; do printf '%s: ' $tool; command -v $tool || echo MISSING; done
       - id: native
         uses: actions/cache/restore@v4
         with:
