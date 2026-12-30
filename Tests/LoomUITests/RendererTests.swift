@@ -267,7 +267,7 @@ final class ResolverTests: LoomUITestCase {
     }
 }
 
-final class StructuralAnimationTests: XCTestCase {
+final class StructuralAnimationTests: LoomUITestCase {
     func testRemovedRowsFadeAndUnbind() throws {
         let view = try loomView("""
         state show = true
@@ -424,7 +424,7 @@ final class InsetTests: XCTestCase {
     }
 }
 
-final class DrawnTextBoxTests: XCTestCase {
+final class DrawnTextBoxTests: LoomUITestCase {
     private func make(_ count: String = "12", animated: Bool = false) throws -> LoomView {
         let animation = animated ? ".animation(0.2)" : ""
         let source = """

@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ScrollRevealGapTests: XCTestCase {
+final class ScrollRevealGapTests: LoomUITestCase {
     private func stage() throws -> (LoomView, Element) {
         let view = try rendered("""
         state rows = range(200)

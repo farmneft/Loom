@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class SpoilerTests: XCTestCase {
+final class SpoilerTests: LoomUITestCase {
     func render(_ source: String) throws -> (LoomView, NSWindow) {
         let view = try loomView(source, width: 400, height: 200, encoded: true)
         let window = makeWindow(view, style: [.titled])

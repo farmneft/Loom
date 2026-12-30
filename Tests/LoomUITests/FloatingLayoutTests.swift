@@ -3,7 +3,7 @@ import XCTest
 import LoomCompiler
 @testable import LoomUI
 
-final class FloatingLayoutTests: XCTestCase {
+final class FloatingLayoutTests: LoomUITestCase {
     private func page(_ source: String = "Rect().fill(.background)") throws -> LoomView {
         LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 320, height: 240), trust: .app)
     }

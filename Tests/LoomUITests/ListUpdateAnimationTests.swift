@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ListUpdateAnimationTests: XCTestCase {
+final class ListUpdateAnimationTests: LoomUITestCase {
     static let source = """
     state items = []
     ScrollView {

@@ -5,6 +5,11 @@ import XCTest
 @testable import LoomUI
 
 final class HoldsFirstTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        askForMotion()
+    }
+
     private let first = FakeImageSource.image("peer:a"), second = FakeImageSource.image("peer:bb"), third = FakeImageSource.image("peer:ccc")
 
     private func stage(_ modifiers: String) throws -> (LoomView, FakeImageSource, ImageLayer) {

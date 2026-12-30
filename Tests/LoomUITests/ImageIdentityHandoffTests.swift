@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class ImageIdentityHandoffTests: XCTestCase {
+final class ImageIdentityHandoffTests: LoomUITestCase {
     private final class Source: LoomImageSource {
         var synchronous: Set<String> = []
         var cancellable = true

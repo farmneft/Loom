@@ -5,7 +5,7 @@ import SpriteKit
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
-final class SurfaceTests: XCTestCase {
+final class SurfaceTests: LoomUITestCase {
     func render(_ source: String, trust: LoomTrust = .app, size: CGFloat = 300) throws -> (LoomView, NSWindow) {
         let view = try loomView(source, width: size, height: size, encoded: true)
         view.trust = trust

@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class KeyedExitMoveTests: XCTestCase {
+final class KeyedExitMoveTests: LoomUITestCase {
     private func view(_ source: String, structural: Double = 0) throws -> LoomView {
         let view = try loomView(source, width: 300, height: 100)
         view.structuralAnimation = structural

@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomUI
 
-final class ModalPresentationTests: XCTestCase {
+final class ModalPresentationTests: LoomUITestCase {
     final class Floating: NSView, LoomFloatingAboveModals {}
 
     private final class EscapeRoutingWindow: NSWindow {

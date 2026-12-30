@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class MatchedExitTests: XCTestCase {
+final class MatchedExitTests: LoomUITestCase {
     private func make(blockTransition: String) throws -> LoomView {
         let view = try loomView("""
         state big = false

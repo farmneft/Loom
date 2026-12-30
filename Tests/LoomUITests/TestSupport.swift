@@ -9,7 +9,45 @@ import XCTest
 @testable import LoomCoreAnimationCA
 @testable import LoomNavigation
 @testable import LoomTools
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
+
+/// The machine's input, except that it does not ask for reduced motion.
+private struct MovingInput: LoomInputHost {
+    private let system = LoomAppKitInput()
+    var modifiers: LoomModifierFlags { system.modifiers }
+    var isActive: Bool { system.isActive }
+    var eventTime: TimeInterval { system.eventTime }
+    var reducesMotion: Bool { false }
+    var reducesTransparency: Bool { system.reducesTransparency }
+    func onAccessibilityChange(_ action: @escaping () -> Void) -> LoomEventMonitor { system.onAccessibilityChange(action) }
+    func hasModal(over window: LoomHostWindow) -> Bool { system.hasModal(over: window) }
+    func capturePointer(in window: LoomHostWindow, lost: @escaping () -> Void) -> LoomEventMonitor { system.capturePointer(in: window, lost: lost) }
+    func onDeactivation(_ action: @escaping () -> Void) -> LoomEventMonitor { system.onDeactivation(action) }
+    func monitor(_ kinds: Set<LoomEventKind>, _ consumes: @escaping (LoomInputEvent) -> Bool) -> LoomEventMonitor { system.monitor(kinds, consumes) }
+}
+
+extension XCTestCase {
+    /// A test machine can be set to reduce motion, and then nothing moves. This turns motion on until the test ends; a test
+    /// of reduced motion still sets what it needs itself.
+    func askForMotion() {
+        let input = LoomView.input, letters = TextLayer.reducesMotion, frames = LoomFramesLayer.reducesMotion
+        let controls = LoomControlTimeline.reducesMotion, windows = LoomOverlayWindow.reducesMotion, modals = LoomModalMorph.reduceMotion
+        LoomView.input = MovingInput()
+        TextLayer.reducesMotion = { false }
+        LoomFramesLayer.reducesMotion = { false }
+        LoomControlTimeline.reducesMotion = { false }
+        LoomOverlayWindow.reducesMotion = { false }
+        LoomModalMorph.reduceMotion = { false }
+        addTeardownBlock {
+            LoomView.input = input
+            TextLayer.reducesMotion = letters
+            LoomFramesLayer.reducesMotion = frames
+            LoomControlTimeline.reducesMotion = controls
+            LoomOverlayWindow.reducesMotion = windows
+            LoomModalMorph.reduceMotion = modals
+        }
+    }
+}
 
 extension XCTestCase {
     static func fixture(_ name: String) throws -> String {
@@ -29,6 +67,11 @@ class LoomUITestCase: XCTestCase {
     override class func setUp() {
         super.setUp()
         LoomCompilation.useInProcessCompiler()
+    }
+
+    override func setUp() {
+        super.setUp()
+        askForMotion()
     }
 
     override func tearDown() {

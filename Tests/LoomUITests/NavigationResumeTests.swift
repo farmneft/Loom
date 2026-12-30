@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class NavigationResumeTests: XCTestCase {
+final class NavigationResumeTests: LoomUITestCase {
     private func make(trust: LoomTrust = .untrusted) throws -> (LoomView, NSWindow, Element) {
         let view = try loomView(#"""
         state ids = range(0, 400)

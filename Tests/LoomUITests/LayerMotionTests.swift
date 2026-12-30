@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class LayerMotionTests: XCTestCase {
+final class LayerMotionTests: LoomUITestCase {
     @MainActor private func host(_ source: String, width: CGFloat = 80, height: CGFloat = 80) throws -> (LoomView, NSWindow) {
         let document = try LoomCompiler.compile(source, trust: .user)
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: width, height: height), trust: .user)

@@ -4,7 +4,7 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-final class TransitionSideCurveTests: XCTestCase {
+final class TransitionSideCurveTests: LoomUITestCase {
     private func make(_ transition: String, animation: String = ".animation(duration: 0.25, curve: \"easeOut\")") throws -> LoomView {
         let view = try loomView("""
         state shown = false
