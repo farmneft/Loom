@@ -40,6 +40,11 @@ final class ImageIdentityHandoffTests: XCTestCase {
         return view.rustPage?.shownContent.flatMap(find)
     }
 
+    private func imageLayer(_ view: LoomView, _ id: String) -> ImageLayer? {
+        func find(_ layer: CALayer) -> ImageLayer? { layer as? ImageLayer ?? (layer.sublayers ?? []).lazy.compactMap(find).first }
+        return view.rustPage?.layers(id: id).lazy.compactMap(find).first
+    }
+
     private func view(_ images: Source) throws -> LoomView {
         _ = NSApplication.shared
         return try rendered(document, width: 100, height: 100, images: images)
@@ -48,44 +53,43 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testFlattenedRowDropsTheOldImageWhenItsNameClearsOrItsContainerHides() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-flattened-row-drops-the-old-image-when-its-name-clears-or-its-container-hides"), width: 180, height: 100, images: images)
-        let avatar = try XCTUnwrap(view.element(id: "avatar"))
-        let layer = try XCTUnwrap(avatar.renderObject as? ImageLayer)
+        let layer = try XCTUnwrap(imageLayer(view, "avatar"))
         let row = try XCTUnwrap(layer.superlayer as? LoomLayer)
-        let other = try XCTUnwrap(view.element(id: "other")?.renderObject as? ImageLayer)
+        let other = try XCTUnwrap(imageLayer(view, "other"))
         let first = try XCTUnwrap(images.loads.first { $0.name == "peer:1" })
         XCTAssertTrue(layer.contents as AnyObject? === FakeImageSource.image("peer:1"))
         view.runtime.set("name", .string(""))
         view.updateNow()
         XCTAssertNil(layer.superlayer)
-        XCTAssertNil(avatar.renderObject)
+        XCTAssertNil(imageLayer(view, "avatar"))
         XCTAssertEqual(images.live, 1)
         XCTAssertEqual(images.cancelled, ["peer:1"])
         view.runtime.set("name", .string("peer:3"))
         view.updateNow()
-        let replacement = try XCTUnwrap(avatar.renderObject as? ImageLayer)
+        let replacement = try XCTUnwrap(imageLayer(view, "avatar"))
         first.update(FakeImageSource.image("peer:1"), true)
         XCTAssertTrue(replacement.contents as AnyObject? === FakeImageSource.image("peer:3"))
         view.runtime.set("hide", .bool(true))
         view.updateNow()
         XCTAssertNil(replacement.superlayer)
-        XCTAssertNil(avatar.renderObject)
+        XCTAssertNil(imageLayer(view, "avatar"))
         XCTAssertEqual(images.live, 1)
         XCTAssertTrue(other.superlayer === row)
         XCTAssertTrue(other.contents as AnyObject? === FakeImageSource.image("peer:2"))
         view.runtime.set("hide", .bool(false))
         view.updateNow()
-        XCTAssertTrue((avatar.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("peer:3"))
+        XCTAssertTrue(imageLayer(view, "avatar")?.contents as AnyObject? === FakeImageSource.image("peer:3"))
         XCTAssertEqual(images.loads.filter { $0.name == "peer:2" }.count, 1)
     }
 
     func testNewlyLoadedImageStaysBehindTheExistingForegroundInAFlattenedRow() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-newly-loaded-image-stays-behind-the-existing-foreground-in-a-flattened-row"), width: 180, height: 100, images: images)
-        let front = try XCTUnwrap(view.element(id: "front")?.renderObject as? ImageLayer)
+        let front = try XCTUnwrap(imageLayer(view, "front"))
         let row = try XCTUnwrap(front.superlayer as? LoomLayer)
         view.runtime.set("background", .string("peer:1"))
         view.updateNow()
-        let back = try XCTUnwrap(view.element(id: "back")?.renderObject as? ImageLayer)
+        let back = try XCTUnwrap(imageLayer(view, "back"))
         XCTAssertEqual(row.sublayers, [back, front])
         XCTAssertEqual(images.loads.map(\.name), ["peer:2", "peer:1"])
     }
@@ -93,9 +97,9 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testKeyedAvatarsRestackWhenTheForegroundBadgeDisappears() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-keyed-avatars-restack-when-the-foreground-badge-disappears"), width: 180, height: 100, images: images)
-        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? LoomLayer)
+        let row = try layer(view, "row")
         let names = ["peer:back", "peer:1", "peer:2", "peer:3", "peer:front"]
-        let layers = try names.map { try XCTUnwrap(view.element(id: $0)?.renderObject as? ImageLayer) }
+        let layers = try names.map { try XCTUnwrap(imageLayer(view, $0)) }
         for (order, badge) in [([3, 1, 2], false), ([2, 3, 1], false), ([1, 3, 2], true)] {
             view.runtime.set("peers", .list(order.map { .string(names[$0]) }))
             view.runtime.set("badge", .bool(badge))
@@ -114,8 +118,8 @@ final class ImageIdentityHandoffTests: XCTestCase {
     func testFlatRowClipsAnOversizedAvatarAndOverlayAtTheRowCorners() throws {
         let images = FakeImageSource()
         let view = try rendered(Self.fixture("handoff-flat-row-clips-an-oversized-avatar-and-overlay-at-the-row-corners"), width: 180, height: 100, images: images)
-        let row = try XCTUnwrap(view.element(id: "row")?.renderObject as? LoomLayer)
-        let avatar = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        let row = try layer(view, "row")
+        let avatar = try XCTUnwrap(imageLayer(view, "avatar"))
         XCTAssertFalse(row.bounds.contains(avatar.frame))
         XCTAssertTrue(avatar.superlayer === row)
         XCTAssertTrue(row.masksToBounds)
@@ -140,18 +144,18 @@ final class ImageIdentityHandoffTests: XCTestCase {
         let images = FakeImageSource()
         images.synchronous = false
         let view = try rendered(Self.fixture("handoff-nested-clip-contains-the-avatar-without-clipping-its-sibling"), width: 180, height: 100, images: images)
-        let avatar = try XCTUnwrap(view.element(id: "avatar")?.renderObject as? ImageLayer)
+        let avatar = try XCTUnwrap(imageLayer(view, "avatar"))
         XCTAssertTrue(avatar.superlayer is LoomLayer)
         let photo = FakeImageSource.image("photo")
         try XCTUnwrap(images.loads.first).update(photo, false)
         view.runtime.set("clipped", .bool(true))
         view.updateNow()
-        let mask = try XCTUnwrap(view.element(id: "mask")?.renderObject as? CALayer)
+        let mask = try shownLayer(view, "mask")
         XCTAssertTrue(mask.masksToBounds)
         XCTAssertEqual(mask.cornerRadius, 16)
         XCTAssertTrue(avatar.superlayer === mask)
         XCTAssertFalse(mask.bounds.contains(avatar.frame))
-        let name = try XCTUnwrap(view.element(id: "name")?.renderObject as? CALayer)
+        let name = try shownLayer(view, "name")
         XCTAssertFalse(name.superlayer === mask)
         XCTAssertTrue(avatar.contents as AnyObject? === photo)
         view.runtime.set("clipped", .bool(false))
@@ -352,8 +356,8 @@ final class ImageIdentityHandoffTests: XCTestCase {
         images.synchronous = []
         view.runtime.set("swap", .bool(true))
         view.updateNow()
-        XCTAssertTrue((view.element(id: "alias")?.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("item:1@a"))
-        XCTAssertTrue((view.element(id: "raw")?.renderObject as? ImageLayer)?.contents as AnyObject? === FakeImageSource.image("item:1"))
+        XCTAssertTrue(imageLayer(view, "alias")?.contents as AnyObject? === FakeImageSource.image("item:1@a"))
+        XCTAssertTrue(imageLayer(view, "raw")?.contents as AnyObject? === FakeImageSource.image("item:1"))
     }
 
     func testRecreatedImageDoesNotOfferClearPixelsForABakedBlur() throws {
@@ -380,8 +384,8 @@ final class ImageIdentityHandoffTests: XCTestCase {
         view.runtime.set("swap", .bool(true))
         view.updateNow()
         XCTAssertEqual(images.loads.count, 4)
-        XCTAssertTrue((view.element(id: "small")?.renderObject as? ImageLayer)?.contents as AnyObject? === small)
-        XCTAssertTrue((view.element(id: "big")?.renderObject as? ImageLayer)?.contents as AnyObject? === big)
+        XCTAssertTrue(imageLayer(view, "small")?.contents as AnyObject? === small)
+        XCTAssertTrue(imageLayer(view, "big")?.contents as AnyObject? === big)
         XCTAssertTrue(view.renderer.imageHandoff.isEmpty)
     }
 

@@ -58,7 +58,7 @@ final class NativeScaleFollowTests: LoomUITestCase {
             XCTAssertEqual(scaled.m11, CGFloat(pinch), accuracy: 0.0001)
             XCTAssertEqual(scaled.m22, CGFloat(pinch), accuracy: 0.0001)
             let native = try XCTUnwrap(natives(view).first { $0.frame.minY == 0 })
-            let drawn = try XCTUnwrap(view.element(id: "d1")?.renderObject as? CALayer)
+            let drawn = try shownLayer(view, "d1")
             let drawnFrame = try frame(of: drawn, in: view)
             let nativeFrame = try frame(of: try XCTUnwrap(native.layer), in: view)
             XCTAssertEqual(nativeFrame.minX, drawnFrame.minX, accuracy: 0.01)
@@ -79,7 +79,7 @@ final class NativeScaleFollowTests: LoomUITestCase {
         for pinch in [1.04, 0.96] {
             view.runtime.set("pinch", .double(pinch))
             view.updateNow()
-            let drawn = try XCTUnwrap(view.element(id: "d1")?.renderObject as? CALayer)
+            let drawn = try shownLayer(view, "d1")
             let drawnFrame = try frame(of: drawn, in: view)
             let nativeFrame = try frame(of: try XCTUnwrap(native.layer), in: view)
             XCTAssertEqual(try XCTUnwrap(native.layer).transform.m11, CGFloat(pinch), accuracy: 0.0001)
@@ -104,7 +104,7 @@ final class NativeScaleFollowTests: LoomUITestCase {
         view.updateNow()
         let layer = try XCTUnwrap(container.layer)
         XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
-        let page = try XCTUnwrap(view.element(id: "page")?.renderObject as? CALayer)
+        let page = try shownLayer(view, "page")
         XCTAssertFalse((page.animationKeys() ?? []).isEmpty)
         let mirrored = (layer.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix) }
         XCTAssertFalse(mirrored.isEmpty, "\(layer.animationKeys() ?? [])")
