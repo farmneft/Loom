@@ -5,7 +5,14 @@
 pub mod desktop_input;
 
 use desktop_input::{Screen, at};
-use loom_runtime::{controls::Point, layout::box_model::Size, page::Surface, session::Input};
+use loom_runtime::{
+    controls::Point,
+    display::{Effect, Step},
+    layout::box_model::Size,
+    model::{Frame, Trust},
+    page::{Page, Surface},
+    session::Input,
+};
 
 const WIDTH: f64 = 300.;
 
@@ -227,4 +234,77 @@ VStack(spacing: 0) {
     to(&mut screen, 49.);
     assert_eq!(toggles(&screen), ["61", "49"]);
     assert_eq!(screen.place("header").height, 200.);
+}
+
+/// A screen whose page also keeps the list of what it draws.
+fn drawing_screen(source: &str, surface: Surface) -> Screen {
+    let bytes: &'static [u8] = desktop_input::compiled(source).leak();
+    let page = Page::open_scene_only_with_environment(bytes, Trust::App, &[], &[], Default::default(), surface, &mut desktop_input::Host).unwrap();
+    let mut screen = Screen { page, surface, now: 0., events: Vec::new(), calls: Vec::new(), hears_wheel: false, rolls: false, moves: false, glide_from: None, touched: None };
+    screen.frame();
+    screen
+}
+
+/// The frames of the shapes the page draws, with the moves of their groups.
+fn drawn(screen: &Screen) -> Vec<Frame> {
+    let snapshot = screen.page.snapshot().unwrap();
+    let commands = &snapshot.display.drawing().unwrap().commands;
+    let mut frames = Vec::new();
+    for (index, command) in commands.iter().enumerate() {
+        let Step::Fill { shell, .. } = command.step else { continue };
+        let mut frame = shell.frame;
+        for (at, group) in commands[..index].iter().enumerate() {
+            let Step::Group { effect: Effect::Transform(by), end } = group.step else { continue };
+            if at < index && index < end as usize {
+                frame = Frame { x: by.a * frame.x + by.tx, y: by.d * frame.y + by.ty, width: by.a * frame.width, height: by.d * frame.height };
+            }
+        }
+        frames.push(frame);
+    }
+    frames
+}
+
+// testCardsFarOutsideTheStripHaveNoLayers
+#[test]
+fn cards_far_outside_the_strip_are_not_drawn() {
+    let mut screen = drawing_screen(&strip_page(40, "", false), size(WIDTH, 400.));
+    let cards = |screen: &mut Screen| {
+        let found: Vec<f64> = drawn(screen).into_iter().filter(|frame| frame.width == 90.).map(|frame| frame.x).collect();
+        assert!(!found.is_empty());
+        found
+    };
+    let first = cards(&mut screen);
+    assert!(first.iter().any(|&x| x == 5.));
+    assert!(first.iter().all(|&x| x < 3. * WIDTH), "{first:?}");
+    screen.scroll(ON_STRIP, 0., -3000., true);
+    let later = cards(&mut screen);
+    assert!(later.iter().all(|&x| x > -3. * WIDTH && x < 3. * WIDTH), "{later:?}");
+}
+
+// testAJumpLeavesNoEmptyPlace
+#[test]
+fn a_jump_leaves_no_empty_place() {
+    let source = r##"
+ScrollView {
+    List(spacing: 8) {
+        for i in range(1000) key i {
+            VStack(spacing: 4, alignment: .leading) {
+                Text("Row \(i)").font(size: 13)
+                if i < 14 { for j in range(8) { Text("Line \(j)").font(size: 40) } }
+            }.padding(8).fillWidth().background("#c0e0ff")
+        }
+    }
+}.background("#ff0000").id("list")
+"##;
+    let mut screen = drawing_screen(source, size(300., 900.));
+    let point = at(100., 100.);
+    for k in 0..200 {
+        let target = screen.end("list") * f64::from(k * 7919 % 1000) / 1000.;
+        screen.scroll(point, 0., screen.offset("list").y - target, true);
+        screen.frame();
+        let end = screen.end("list");
+        let lowest = drawn(&screen).into_iter().filter(|frame| frame.height < 900.).map(|frame| frame.y + frame.height).fold(0., f64::max);
+        let shown = 900_f64.min(end + 900. - screen.offset("list").y);
+        assert!(shown - lowest <= 10., "jump {k}: rows end at {lowest} of {shown}");
+    }
 }

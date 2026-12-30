@@ -198,16 +198,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         XCTAssertEqual(((plain.2.renderObject as? ScrollLayer)?.indicator.opacity), 0)
     }
 
-    func testCardsFarOutsideTheStripHaveNoLayers() throws {
-        let (view, _, strip) = try make(count: 40)
-        let cards = strip.layoutChildren.filter { $0.kind == .rect }
-        XCTAssertNotNil(cards[0].renderObject)
-        XCTAssertNil(cards[39].renderObject)
-        view.scroll(strip, byX: 3000)
-        XCTAssertNotNil(cards[36].renderObject)
-        XCTAssertNil(cards[0].renderObject)
-    }
-
     func testAccessibilityRevealScrollsTheStripThenTheList() throws {
         let (view, page, strip) = try make()
         let cards = strip.layoutChildren.filter { $0.kind == .rect }
