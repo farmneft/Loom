@@ -43,6 +43,9 @@ fn compile(source: &str) -> Vec<u8> {
     .unwrap()
 }
 
+#[path = "scene_2d/games.rs"]
+mod games;
+
 #[test]
 fn tile_edits_invalidate_paths_in_the_map_shown_by_the_page() {
     let source = r##"
