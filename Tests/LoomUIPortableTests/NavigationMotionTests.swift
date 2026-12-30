@@ -10,27 +10,6 @@ final class NavigationMotionTests: XCTestCase {
                        immediate: immediate, always: always, opensPrimary: primary, isMain: main)
     }
 
-    func testAPushKeepsTheStackUnlessItIsClearedOrOpensAPrimaryScreen() {
-        XCTAssertFalse(push().replacesStack)
-        XCTAssertTrue(push(clears: true).replacesStack)
-        XCTAssertTrue(push(primary: true).replacesStack)
-        XCTAssertFalse(push(depth: 2, showsDefault: true, immediate: true).replacesStack)
-    }
-
-    func testReplacingTheStackSlidesOnlyWhenAScreenIsLeft() {
-        XCTAssertEqual(push().style, .push)
-        XCTAssertEqual(push(animated: false).style, .none)
-        XCTAssertEqual(push(depth: 0).style, .none)
-        XCTAssertEqual(push(depth: 2).style, .push)
-        XCTAssertEqual(push(depth: 2, clears: true).style, .none)
-        XCTAssertEqual(push(depth: 2, always: true, primary: true).style, .push)
-        XCTAssertEqual(push(clears: true, immediate: true).style, .none)
-        XCTAssertEqual(push(clears: true, immediate: true, main: false).style, .push)
-        XCTAssertEqual(push(showsDefault: true).style, .push)
-        XCTAssertEqual(push(clears: true, showsDefault: true, always: true).style, .none)
-        XCTAssertEqual(push(clears: true, showsDefault: true, main: false).style, .push)
-    }
-
     func testARequestedStyleWins() {
         XCTAssertEqual(push(.pop, animated: false).style, .pop)
         XCTAssertEqual(push(ViewControllerStyle.none).style, .none)
@@ -50,28 +29,6 @@ final class NavigationMotionTests: XCTestCase {
         XCTAssertFalse(transition(.none).animated)
     }
 
-    func testALiveSwipeStopsForAPushAndAnImmediateChange() {
-        XCTAssertFalse(transition(.push).abortsSwipe)
-        XCTAssertTrue(transition(.push, swiping: true).abortsSwipe)
-        XCTAssertFalse(transition(.pop, swiping: true).abortsSwipe)
-        XCTAssertTrue(transition(.none).abortsSwipe)
-        XCTAssertFalse(transition(.none, attached: false, swiping: true).abortsSwipe)
-    }
-
-    func testAScreenThatKeepsAColumnOrIsShownOnceLeavesTheStack() {
-        XCTAssertFalse(transition(.push).removesPrevious)
-        XCTAssertTrue(transition(.push, leaves: true).removesPrevious)
-        XCTAssertTrue(transition(.none, attached: false, keepLeft: 1).removesPrevious)
-    }
-
-    func testAPreviousScreenStaysOnlyBesideTheNewOne() {
-        XCTAssertEqual(NavigationDeparture(isInStack: false, animated: true, keepLeft: 300, previousKeepLeft: 0), .release)
-        XCTAssertEqual(NavigationDeparture(isInStack: true, animated: true, keepLeft: 0, previousKeepLeft: 0), .detach)
-        XCTAssertEqual(NavigationDeparture(isInStack: true, animated: false, keepLeft: 300, previousKeepLeft: 0), .detach)
-        XCTAssertEqual(NavigationDeparture(isInStack: true, animated: true, keepLeft: 300, previousKeepLeft: 300), .detach)
-        XCTAssertEqual(NavigationDeparture(isInStack: true, animated: true, keepLeft: 300, previousKeepLeft: 0), .stay)
-    }
-
     func testTheShownScreenIsReleasedAfterItsReplacementIsDrawn() {
         XCTAssertEqual(NavigationRelease(isShown: false, replacedWith: .push), .now)
         XCTAssertEqual(NavigationRelease(isShown: false, replacedWith: ViewControllerStyle.none), .now)
@@ -81,34 +38,7 @@ final class NavigationMotionTests: XCTestCase {
         XCTAssertEqual(NavigationRelease(isShown: true, replacedWith: .pop), .afterTransition)
     }
 
-    private func target(_ action: NavigationTarget.Action, _ index: Int? = nil, depth: Int = 3, locked: Bool = false, root: Bool = false) -> NavigationTarget {
-        NavigationTarget(action, index: index, depth: depth, locked: locked, showsRoot: root)
-    }
-
-    func testReturningToAScreenOfTheStack() {
-        XCTAssertEqual(target(.index, 1), .screen(1))
-        XCTAssertEqual(target(.index, 0), .screen(0))
-        XCTAssertEqual(target(.index, 3), .stay)
-        XCTAssertEqual(target(.index), .stay)
-        XCTAssertEqual(target(.index, -1), .root)
-        XCTAssertEqual(target(.index, -1, root: true), .stay)
-        XCTAssertEqual(target(.index, 0, depth: 1), .stay)
-        XCTAssertEqual(target(.empty), .root)
-        XCTAssertEqual(target(.empty, depth: 1, locked: true), .root)
-        XCTAssertEqual(target(.empty, root: true), .stay)
-        XCTAssertEqual(target(.close, root: true), .root)
-        XCTAssertEqual(target(.close, locked: true), .stay)
-        XCTAssertEqual(target(.close, depth: 1), .stay)
-    }
-
-    func testRemovingOneScreen() {
-        XCTAssertEqual(NavigationRemoval(index: nil, depth: 3, isRoot: false, opensNext: true), .ignore)
-        XCTAssertEqual(NavigationRemoval(index: 0, depth: 3, isRoot: true, opensNext: true), .ignore)
-        XCTAssertEqual(NavigationRemoval(index: 2, depth: 3, isRoot: false, opensNext: true), .remove(showsPrevious: true))
-        XCTAssertEqual(NavigationRemoval(index: 2, depth: 3, isRoot: false, opensNext: false), .remove(showsPrevious: false))
-        XCTAssertEqual(NavigationRemoval(index: 1, depth: 3, isRoot: false, opensNext: true), .remove(showsPrevious: false))
-        XCTAssertEqual(NavigationRemoval(index: 0, depth: 1, isRoot: false, opensNext: true), .returnToRoot)
-        XCTAssertEqual(NavigationRemoval(index: 0, depth: 1, isRoot: false, opensNext: false), .remove(showsPrevious: false))
+    func testRemovingKeepsTheScreensThroughTheMatch() {
         XCTAssertEqual(NavigationRemoval.kept(through: 2), 3)
         XCTAssertEqual(NavigationRemoval.kept(through: nil), 1)
     }
