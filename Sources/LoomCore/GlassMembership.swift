@@ -15,26 +15,8 @@ public struct LoomBlendingGlassRole: Equatable {
 }
 
 public enum LoomGlassMembership {
-    package static func boundary(above e: Element) -> Element? {
-        var parent = e.parent
-        while let element = parent {
-            if element.style.glassGroup >= 0 { return element }
-            parent = element.parent
-        }
-        return nil
-    }
-
     public static func isPlainLeaf(_ e: Element) -> Bool {
         !e.kind.isTransparent && e.children.isEmpty && e.style.backdrop == .null && e.style.glassGroup < 0
-    }
-
-    package static func walk(_ elements: [Element], blocked: Bool = false, role: (Element) -> LoomBlendingGlassRole?, join: (Element) -> Bool) {
-        for e in elements {
-            guard let own = role(e), e.rendered || e.kind.isTransparent, !e.style.hidden else { continue }
-            let joins = !blocked && own.canJoin && join(e)
-            if own.isBoundary { continue }
-            walk(e.children, blocked: blocked || own.blocksChildren(joined: joins), role: role, join: join)
-        }
     }
 
     fileprivate static func field(_ v: Value, _ name: String) -> Value? {
@@ -90,9 +72,5 @@ public extension LoomBlendingGlassRole {
 
     func blocksChildren(joined: Bool) -> Bool {
         isBlocked || isInteractive || paintsBetweenMembers || (hasGlass && !joined)
-    }
-
-    func needsWalk(after previous: Self?, childrenChanged: Bool) -> Bool {
-        previous != self || (childrenChanged && !isBoundary)
     }
 }

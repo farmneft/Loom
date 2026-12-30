@@ -11,23 +11,6 @@ extension LoomGlassGroupUpdate {
 enum GlassGroupLifecyclePolicy {
     typealias Update = LoomGlassGroupUpdate
 
-    static func register(blends: Bool, count: inout Int) {
-        if blends { count += 1 }
-    }
-
-    static func unregister(blends: Bool, count: inout Int) -> Bool {
-        guard blends else { return false }
-        count -= 1
-        return count == 0
-    }
-
-    static func observe<Group: GlassLifecycleGroup>(previous: Group?, current: Group?, structureChanged: Bool,
-                                                    needsWalk: @autoclosure () -> Bool) {
-        if previous !== current { previous?.membershipDirty = true }
-        guard let current, !current.membershipDirty else { return }
-        if structureChanged || previous !== current || needsWalk() { current.membershipDirty = true }
-    }
-
     static func reconcile<Tier: GlassLifecycleTier>(tier: () -> Tier?, ordered: [Tier.Member],
                                                     leave: (Tier.Member, Tier) -> Void, join: (Tier.Member) -> Void,
                                                     belongs: (Tier.Member, Tier) -> Bool, order: (Tier, [Tier.Member]) -> Void) {
@@ -45,11 +28,6 @@ enum GlassGroupLifecyclePolicy {
 protocol GlassLifecycleGroup: AnyObject {
     var blends: Bool { get }
     var membershipDirty: Bool { get set }
-    var membershipWalks: Int { get }
-}
-
-extension GlassLifecycleGroup {
-    func currentGroup(for walk: Int) -> Self? { membershipWalks == walk ? self : nil }
 }
 
 protocol GlassLifecycleMember: AnyObject {

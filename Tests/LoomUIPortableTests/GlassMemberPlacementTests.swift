@@ -139,12 +139,12 @@ final class GlassMemberPlacementTests: XCTestCase {
         return press
     }
 
-    func testPressMovesTheMemberTowardsTheAnchor() throws {
+    func testPressMovesTheMemberTowardsTheAnchor() {
         let placed = CGRect(x: 0, y: 20, width: 20, height: 40)
         var pull = press(0.5, 0.75)
         pull.m41 = 3
         pull.m42 = -1
-        let target = try XCTUnwrap(LoomGlassMemberPress.target(pull, of: placed, around: CGPoint(x: 50, y: 100), held: nil))
+        let target = LoomGlassMemberPress.target(pull, of: placed, around: CGPoint(x: 50, y: 100))
         XCTAssertEqual(target.m41, 23)
         XCTAssertEqual(target.m42, 14)
         XCTAssertEqual([target.m11, target.m22, target.m33, target.m44], [0.5, 0.75, 1, 1])
@@ -153,21 +153,10 @@ final class GlassMemberPlacementTests: XCTestCase {
     func testPressedMemberStaysOnItsLayer() throws {
         row.press = 0.5
         let anchor = CGPoint(x: row.origin.x + row.bounds.width / 2, y: row.origin.y + row.bounds.height / 2)
-        let target = try XCTUnwrap(LoomGlassMemberPress.target(press(0.5, 0.5), of: restingFrame(), around: anchor, held: nil))
+        let target = LoomGlassMemberPress.target(press(0.5, 0.5), of: restingFrame(), around: anchor)
         let layer = member.convert(member.bounds, to: group)
         XCTAssertEqual(resting.midX + target.m41, layer.midX)
         XCTAssertEqual(resting.midY + target.m42, layer.midY)
         XCTAssertEqual(resting.width * target.m11, layer.width)
-    }
-
-    func testWaitingMemberIsPressedWhereItIsShown() throws {
-        let anchor = CGPoint(x: 50, y: 100), own = CGPoint(x: 10, y: 6)
-        let waiting = try XCTUnwrap(LoomGlassMemberPress.target(press(0.5, 0.5), of: old, around: anchor, held: (shown, own)))
-        XCTAssertEqual(waiting, LoomGlassMemberPress.target(press(0.5, 0.5), of: shown, around: own, held: nil))
-        XCTAssertNotEqual(waiting, LoomGlassMemberPress.target(press(0.5, 0.5), of: old, around: anchor, held: nil))
-    }
-
-    func testWaitingMemberWithoutAnAnchorIsNotPressed() {
-        XCTAssertNil(LoomGlassMemberPress.target(press(0.5, 0.5), of: old, around: .zero, held: (shown, nil)))
     }
 }

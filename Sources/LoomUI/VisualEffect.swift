@@ -37,7 +37,6 @@ extension LoomGlassTemplates {
 }
 
 final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
-    static var lazyHostedGlass = ProcessInfo.processInfo.environment["TG_LOOM_LAZY_GLASS"] == "1"
     let glass: LoomHostedGlass
     let poolKey: String
     var spec: LoomGlassSpec?
@@ -49,7 +48,7 @@ final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
     weak var owner: CALayer?
     var placed: CGRect = .null
     var placedLayers: [CALayer] = []
-    var pendingPlacement: (work: DispatchWorkItem, heldFrame: CGRect, pressAnchors: [ObjectIdentifier: CGPoint])?
+    var pendingPlacement: (work: DispatchWorkItem, heldFrame: CGRect)?
     var refreshPlacement = false
     var pressTransform: CATransform3D?
     var placementPressScale: CGFloat = 1

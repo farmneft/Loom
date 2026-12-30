@@ -38,14 +38,8 @@ extension LoomGlassMemberPress {
         return source === group ? frame : source.convert(frame, to: group)
     }
 
-    static func target(_ press: LoomTransform3D, of placed: CGRect, around anchor: CGPoint, held: (frame: CGRect, anchor: CGPoint?)?) -> LoomTransform3D? {
-        var frame = placed, center = anchor
-        if let held {
-            guard let own = held.anchor else { return nil }
-            frame = held.frame
-            center = own
-        }
-        let shift = offset(of: frame, around: center, scaleX: press.m11, scaleY: press.m22)
+    static func target(_ press: LoomTransform3D, of placed: CGRect, around anchor: CGPoint) -> LoomTransform3D {
+        let shift = offset(of: placed, around: anchor, scaleX: press.m11, scaleY: press.m22)
         var target = press
         target.m41 += shift.x
         target.m42 += shift.y

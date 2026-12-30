@@ -12,23 +12,6 @@ final class GlassMembershipTests: XCTestCase {
         return found
     }
 
-    private func members(_ source: String, without missing: Set<String> = []) throws -> (joined: [String], seen: [String]) {
-        runtime = LoomTestPage(document: try LoomCompiler.compile(source))
-        runtime.root.forEachDescendant { $0.rendered = $0.style.id != "unrendered" && !$0.kind.isTransparent }
-        var group: Element?, joined: [String] = [], seen: [String] = []
-        runtime.root.forEachDescendant { if $0.style.id == "group" { group = $0 } }
-        LoomGlassMembership.walk(try XCTUnwrap(group).children, role: { e in
-            if LoomGlassMembership.isPlainLeaf(e) { return nil }
-            if !e.style.id.isEmpty { seen.append(e.style.id) }
-            return LoomBlendingGlassRole(e, in: runtime.document, isRaised: false)
-        }, join: { e in
-            guard !missing.contains(e.style.id) else { return false }
-            joined.append(e.style.id)
-            return true
-        })
-        return (joined, seen)
-    }
-
     func testOnlyUnchangedGlassMerges() throws {
         let changes = ["opacity(0.9)", "scale(1.1)", "scaleX(0.5)", "scaleY(0.5)", "rotation(10)", "blur(3)", "border(\"#FF0000\", width: 1)", "shadow(4)", "background(\"#FF0000\")", "hoverColor(\"#FF0000\")", "pressColor(\"#FF0000\")",
                        "rowPin(from: 0)", "scrollPath(offset: 0, at: [0])", "clip()", "mask(\"m\")", "rasterize()", "aboveNatives()", "belowNatives()", "blend(\"multiply\")", "hidden(true)",
@@ -60,39 +43,6 @@ final class GlassMembershipTests: XCTestCase {
         XCTAssertEqual(found.filter { $0.value.blocksChildren(joined: true) }.keys.sorted(), ["circle", "clips", "interactive", "rect", "scroll"])
     }
 
-    func testMembersJoinInPaintOrderUntilSomethingIsInTheWay() throws {
-        let glass = "frame(width: 40, height: 40).glass(radius: 16)"
-        let source = """
-        state on = true
-        ZStack {
-            ZStack {
-                ZStack { ZStack {}.\(glass).id("nested") }.\(glass).id("outer")
-                ZStack { ZStack { ZStack {}.\(glass).id("deep") }.id("between") }.opacity(0.5).id("blocker")
-                ZStack {}.\(glass).opacity(0.5).id("faded")
-                ZStack { ZStack {}.\(glass).id("pressed") }.glass(radius: 16, interactive: true).id("button")
-                ZStack { ZStack {}.\(glass).id("other") }.\(glass).glassGroup(spacing: 5).id("inner")
-                ZStack { ZStack {}.\(glass).id("under hidden") }.\(glass).hidden(true).id("hidden")
-                ZStack {}.\(glass).id("unrendered")
-                Text("leaf").id("leaf")
-                ZStack {}.glassGroup(spacing: 5).id("empty group")
-                if !on { Text("nothing") }
-                if on { ZStack {}.\(glass).id("last") }
-            }.glassGroup(spacing: 5).id("group")
-        }
-        """
-        XCTAssertEqual(try members(source).joined, ["outer", "nested", "button", "inner", "last"])
-        XCTAssertEqual(try members(source).seen, ["outer", "nested", "blocker", "between", "deep", "faded", "button", "pressed", "inner", "hidden", "unrendered", "empty group", "last"])
-        XCTAssertEqual(try members(source, without: ["outer"]).joined, ["button", "inner", "last"])
-        var transparent: [Element] = []
-        func collect(_ e: Element) { e.children.forEach { if $0.kind.isTransparent { transparent.append($0) }; collect($0) } }
-        collect(runtime.root)
-        XCTAssertTrue(transparent.contains { $0.children.isEmpty })
-        XCTAssertFalse(transparent.contains(where: LoomGlassMembership.isPlainLeaf))
-        for (id, boundary) in [("nested", "group"), ("other", "inner"), ("inner", "group"), ("group", nil)] {
-            runtime.root.forEachDescendant { if $0.style.id == id { XCTAssertEqual(LoomGlassMembership.boundary(above: $0)?.style.id, boundary, id) } }
-        }
-    }
-
     func testGlassThatDoesNotJoinKeepsItsChildrenOut() throws {
         let found = try roles("""
         ZStack {
@@ -115,14 +65,19 @@ final class GlassMembershipTests: XCTestCase {
         XCTAssertTrue(LoomBlendingGlassRole(element, in: runtime.document, mergesPaths: true, isRaised: false).canJoin)
     }
 
-    func testAGroupWalksAgainWhenARoleChanges() {
-        let glass = LoomBlendingGlassRole(isBoundary: false, isBlocked: false, hasGlass: true, isInteractive: false, paintsBetweenMembers: false)
-        let faded = LoomBlendingGlassRole(isBoundary: false, isBlocked: true, hasGlass: true, isInteractive: false, paintsBetweenMembers: false)
-        let inner = LoomBlendingGlassRole(isBoundary: true, isBlocked: false, hasGlass: false, isInteractive: false, paintsBetweenMembers: false)
-        XCTAssertFalse(glass.needsWalk(after: glass, childrenChanged: false))
-        XCTAssertTrue(glass.needsWalk(after: glass, childrenChanged: true))
-        XCTAssertTrue(faded.needsWalk(after: glass, childrenChanged: false))
-        XCTAssertTrue(glass.needsWalk(after: nil, childrenChanged: false))
-        XCTAssertFalse(inner.needsWalk(after: inner, childrenChanged: true))
+    func testAnEmptyConditionIsNoPlainLeaf() throws {
+        runtime = LoomTestPage(document: try LoomCompiler.compile("state on = true\nZStack { Text(\"leaf\").id(\"leaf\"); if !on { Text(\"nothing\") } }"))
+        var empty: [Element] = [], leaf: Element?
+        func collect(_ e: Element) {
+            for child in e.children {
+                if child.kind.isTransparent, child.children.isEmpty { empty.append(child) }
+                if child.style.id == "leaf" { leaf = child }
+                collect(child)
+            }
+        }
+        collect(runtime.root)
+        XCTAssertFalse(empty.isEmpty)
+        XCTAssertFalse(empty.contains(where: LoomGlassMembership.isPlainLeaf))
+        XCTAssertTrue(LoomGlassMembership.isPlainLeaf(try XCTUnwrap(leaf)))
     }
 }

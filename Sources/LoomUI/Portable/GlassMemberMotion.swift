@@ -17,28 +17,6 @@ enum LoomGlassMemberStep: Equatable {
 }
 
 enum LoomGlassMemberPress {
-    struct Shift: Equatable {
-        let anchor: CGPoint
-        let content: CGPoint
-
-        init(from model: LoomGlassPlacementFrame, to held: LoomGlassPlacementFrame) {
-            anchor = CGPoint(x: held.position.x - model.position.x, y: held.position.y - model.position.y)
-            content = CGPoint(x: held.origin.x - model.origin.x - (held.bounds.minX - model.bounds.minX),
-                              y: held.origin.y - model.origin.y - (held.bounds.minY - model.bounds.minY))
-        }
-    }
-
-    static func anchors<Layer>(_ path: [(layer: Layer, shift: Shift)], of model: (Layer) -> (id: ObjectIdentifier, anchor: CGPoint)?) -> [ObjectIdentifier: CGPoint] {
-        var anchors: [ObjectIdentifier: CGPoint] = [:]
-        var moved = CGPoint.zero
-        for (layer, shift) in path.reversed() {
-            if let (id, anchor) = model(layer) { anchors[id] = CGPoint(x: anchor.x + moved.x + shift.anchor.x, y: anchor.y + moved.y + shift.anchor.y) }
-            moved.x += shift.content.x
-            moved.y += shift.content.y
-        }
-        return anchors
-    }
-
     struct Spring: Equatable {
         static let placement = Spring(mass: 5, stiffness: 900, damping: 88, duration: 0.3)
 

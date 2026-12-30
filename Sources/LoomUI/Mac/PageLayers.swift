@@ -57,13 +57,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     func offersHostedLayer(_ e: Element) -> Bool {
         hostedLayers != nil && (hostedLayerFilter?(e) ?? true)
     }
-    weak var lifted: Element? {
-        didSet {
-            guard lifted !== oldValue else { return }
-            if let oldValue { observeBlendingGlassChange(oldValue, structureChanged: true) }
-            if let lifted { observeBlendingGlassChange(lifted, structureChanged: true) }
-        }
-    }
+    weak var lifted: Element?
     weak var liftHost: CALayer?
     var presentations: [ObjectIdentifier: LoomHostedPresentation] = [:] { didSet { noteRoutes() } }
     var presentationRoutesChanged = false
@@ -96,7 +90,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         didSet {
             guard pluginsMoveGlass != oldValue else { return }
             for group in liveGlassGroups.values where group.blends { group.membershipDirty = true }
-            if blendingGlassGroupCount > 0 { placeGlassGroups(blendingOnly: true) }
+            if liveGlassGroups.values.contains(where: \.blends) { placeGlassGroups(blendingOnly: true) }
         }
     }
     var navigating = false
@@ -113,26 +107,11 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var glassPool: [LoomGlassKey: [LoomGlass]] { get { glassPoolBox.items } set { glassPoolBox.items = newValue } }
     private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()
     var metalGlass = LoomMetalGlassBoard()
-    var glassVisible: CGRect?, hostedGlassChecked: CGRect?
-    var hostedGlassTravel: CGFloat = 0
-    var hostedGlassScrolls: [ObjectIdentifier: CGPoint] = [:]
-    private(set) lazy var parkedHostedGlass = NSMapTable<LoomLayer, Element>.weakToWeakObjects()
-    private(set) lazy var liveHostedGlass = NSMapTable<LoomLayer, Element>.weakToWeakObjects()
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
-    var blendingGlassGroupCount = 0
-    lazy var blendingGlassContexts = NSMapTable<Element, LoomBlendingGlassContext>.weakToStrongObjects()
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
-    func blendingGlassRole(_ e: Element) -> LoomBlendingGlassRole {
-        let id = ObjectIdentifier(e)
-        return LoomBlendingGlassRole(e, in: (hostView as? LoomView)?.runtime.document,
-                                     isRaised: raised[id] != nil || lowered[id] != nil || scrollRaised[id] != nil || lifted === e)
-    }
-
-    var glassMotionPassStart: CFTimeInterval?
-    var pendingBlendingGlass: [(layer: LoomLayer, slot: LoomHostedGlassSlot, spec: LoomGlassSpec)] = []
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
