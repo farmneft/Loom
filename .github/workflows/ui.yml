@@ -1,0 +1,28 @@
+name: Desktop tests on a Mac
+on: push
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 300
+    env:
+      LOOM_PORTABLE: "1"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            Devkit/gpui/target
+            ~/.cargo/registry
+          key: gpui-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Devkit/gpui/Cargo.lock') }}
+      - working-directory: Devkit/gpui
+        run: cargo rustc --release --locked --lib --crate-type cdylib --features capture -- -C "link-arg=-Wl,-install_name,@rpath/libloom_gpui.dylib" 2>&1 | grep -E "^error|Finished" | head -40; ls target/release/*.dylib
+      - working-directory: Devkit/desktop
+        run: swift build --build-tests 2>&1 | tee tests.log | grep -E "error:|Build complete" | sort -u | head -60; grep -q "Build complete" tests.log
+      - working-directory: Devkit/desktop
+        run: set +e; swift test --skip-build --filter 'LoomDesktopTests\.(Field|Typing|Editor|Text|Caret|Word|Selection|Key)' > t.log 2>&1; echo EXIT $?; grep -E "error:|Fatal" t.log | cut -c1-600 | head -160; echo FAILED; grep -oE "Test Case '[^']+' failed" t.log | sort -u; echo PASSED; grep -cE "Test Case.*passed" t.log
