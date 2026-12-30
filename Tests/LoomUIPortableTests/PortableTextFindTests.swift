@@ -248,9 +248,9 @@ final class PortableTextFindTests: XCTestCase {
         XCTAssertEqual(found.places.count, 11)
         XCTAssertEqual(rects(of: try XCTUnwrap(last.reveal(last.matches[10])), in: view).map(\.width), [50])
         view.onRenderedTextInvalidated = nil
-        XCTAssertNil(view.textFindRows)
+        XCTAssertNil(view.renderedTextState?.rows)
         XCTAssertEqual(Found(try finished(view, "row 7")), found)
-        XCTAssertNil(view.textFindRows)
+        XCTAssertNil(view.renderedTextState?.rows)
         XCTAssertEqual(surface.readTexts, 200)
     }
 
@@ -425,14 +425,14 @@ final class PortableTextFindTests: XCTestCase {
             view.updateNow()
             let loud = isLoud, projection = LoomTextFindProjection(localize: { key, _ in loud ? key.uppercased() : key }), query = random.pick(queries)
             func texts() throws -> (Found, Int) { let before = surface.readTexts; return (Found(try finished(view, query, projection)), surface.readTexts - before) }
-            let (found, read) = try texts(), kept = view.textFindRows
+            let (found, read) = try texts(), kept = view.renderedTextState?.rows
             view.onRenderedTextInvalidated = nil
             let (again, all) = try texts()
             XCTAssertEqual(found, again, "step \(step), \(query)")
             XCTAssertLessThanOrEqual(read, all)
             taken += all - read
             view.onRenderedTextInvalidated = {}
-            view.textFindRows = kept
+            view.renderedTextState?.rows = kept
         }
         XCTAssertGreaterThan(taken, 700)
     }

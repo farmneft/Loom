@@ -42,7 +42,10 @@ public final class LoomLazyTextSearch {
               let id = reply.count(), let count = reply.count() else { return nil }
         (self.view, self.list, self.page, self.id, self.facts, self.projection, totalRows) = (view, list, page, id, facts, projection, count)
         if query.isEmpty { status = .complete }
-        if keeps, view.textFindRows == nil { view.textFindRows = LoomLazyTextFindRows(page) }
+        guard keeps else { return }
+        let state = view.renderedTextState ?? LoomRenderedTextState()
+        view.renderedTextState = state
+        if state.rows == nil { state.rows = LoomLazyTextFindRows(page) }
     }
 
     deinit { _ = page.observe([.string("findEnd"), .int(id)]) }
@@ -101,8 +104,8 @@ public final class LoomLazyTextSearch {
     @discardableResult
     public func reveal(_ match: LoomLazyTextMatch) -> LoomRenderedTextMatch? {
         precondition(Thread.isMainThread)
-        guard validate(), match.search == key, matches.indices.contains(match.index), let view, let list, var target = ask("findTarget", .int(match.index)),
-              view.showFoundRow(&target, of: list), let shown = renderedMatch(match, in: view.renderedTextSnapshot()), view.reveal(shown) else { return nil }
+        guard validate(), match.search == key, matches.indices.contains(match.index), let view, let list, var steps = ask("findTarget", .int(match.index)),
+              view.showFound(&steps, from: list), let shown = renderedMatch(match, in: view.renderedTextSnapshot()), view.reveal(shown) else { return nil }
         return renderedMatch(match, in: view.renderedTextSnapshot())
     }
 

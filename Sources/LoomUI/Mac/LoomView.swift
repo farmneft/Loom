@@ -2616,10 +2616,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var linkCursor = false
     let textSelection = LoomTextSelection()
     var renderedTextState: LoomRenderedTextState?
-    var textFindRows: LoomLazyTextFindRows?
-    var activeTextSearches = 0
     var textVisibilityGeneration: UInt64 = 0
-    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { textFindRows = nil } } }
+    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { renderedTextState?.rows = nil } } }
 
     func link(at p: CGPoint) -> (Element, String)? { textLink(at: p).map { ($0.element, $0.target) } }
 
@@ -3487,8 +3485,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var elementsInUse: [Element] {
-        [focusedInputElement, focused, pressed, dragging, reorder?.row, revealSession?.element,
-         activeTextSearches > 0 && textSelection.hasSelection ? textSelection.element : nil].compactMap { $0 }
+        [focusedInputElement, focused, pressed, dragging, reorder?.row, revealSession?.element].compactMap { $0 }
     }
 
     func horizontalScroll(at p: CGPoint) -> Element? {
