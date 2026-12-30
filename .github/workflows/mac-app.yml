@@ -56,7 +56,7 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           retry() { for try in 1 2 3 4; do "$@" && return 0; sleep $((try * 10)); done; return 1; }
           retry git submodule update --init --recursive --depth 1 --jobs 6 packages/Loom submodules/Sparkle submodules/libprisma \
-            submodules/nova submodules/tg_owt submodules/tgcalls submodules/tinyasr submodules/tlottie third-party/twidget third-party/widget-sandbox
+            submodules/nova submodules/tg_owt submodules/tgcalls submodules/tinyasr submodules/tlottie third-party/twidget third-party/widget-sandbox tools/agent-harness
           git submodule init submodules/telegram-ios
           git init -q submodules/telegram-ios
           git -C submodules/telegram-ios remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
@@ -242,6 +242,16 @@ jobs:
           python3 scripts/prepare-telegram-api.py
           python3 scripts/prepare-flat-serialization.py
           python3 scripts/prepare-lean-sync-core.py
+          [ -d submodules/telegram-ios/submodules/MTProtoRustEngine/MTProtoEngineFFI.xcframework ] || sh core-xprojects/mtproto-engine/mtproto-engine/build.sh \
+            submodules/telegram-ios/third-party/mtproto-engine core-xprojects/mtproto-engine/build submodules/telegram-ios/submodules/MTProtoRustEngine
+          sh core-xprojects/litehtml-parser/build.sh
+      - name: Frameworks the packages need
+        run: |
+          for f in packages/WalletEngine/wallet_engineFFI submodules/telegram-ios/submodules/MTProtoRustEngine/MTProtoEngineFFI \
+              third-party/widget-sandbox/packages/nova-engine/NovaEngineFFI third-party/twidget/litehtml/html5/LiteHTMLParser; do
+            [ -f "$f.xcframework/Info.plist" ] && echo "ok $f" || { echo "MISSING $f"; missing=1; }
+          done
+          [ -z "${missing:-}" ]
       - run: rm -rf "$NATIVE"; df -h / | tail -1
       - uses: actions/cache/restore@v4
         with:
