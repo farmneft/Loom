@@ -1,6 +1,6 @@
 import Foundation
 @_spi(LoomTools) import LoomCore
-@_spi(LoomTools) import LoomUI
+@_spi(LoomTools) @_spi(LoomDesktop) import LoomUI
 
 /// The same questions put to the Rust runner in loom-bridge, which holds it with the feature
 /// `page-tests`. `source` is the text of the screen under test, and the functions of `registry`
@@ -47,7 +47,12 @@ extension LoomDeveloperTools {
             var scenario = LoomScenario()
             scenario.theme = dark ? "dark" : nil
             let page = context?(dark) ?? self.context(for: scenario)
-            return LoomFunctionHost(libraries: registry, environment: page.makeEnvironment(), text: TextSystem(theme: page.theme))
+            let host = LoomFunctionHost(libraries: registry, environment: page.makeEnvironment(), text: TextSystem(theme: page.theme))
+            host.imageSizes = { name in
+                let scale = page.theme.resolvedImageScale(fallback: 2)
+                return page.theme.images?(name).map { CGSize(width: CGFloat($0.width) / scale, height: CGFloat($0.height) / scale) }
+            }
+            return host
         }
         request["host"] = hosts[0].id.map { Int($0) }
         request["darkHost"] = hosts[1].id.map { Int($0) }
