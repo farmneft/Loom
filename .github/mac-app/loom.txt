@@ -1,4 +1,2 @@
 # label  owner/repo  ref        ("label pinned" = the Loom this app commit pins)
-# Loom#7703: the same page before and after; a label without "swipe" takes the glass pictures by day and by night.
-glass-before TelegramMessenger/Loom eafd6b466b5706fb9fe441c35c11e679a50d2c55
-glass-after farmneft/Loom glass-out-mac
+swipe farmneft/Loom swipe-mac

@@ -62,13 +62,15 @@ def snapshot(label, name, log):
 
 def watch(process, log, label):
     began = grown = time.time()
-    size, shots = 0, 0
+    size, shots, compilers = 0, 0, set()
     limit = min(DEADLINE, began + int(os.environ.get("BUILD_MINUTES", "300")) * 60)
     while process.poll() is None:
         time.sleep(30)
         now = time.time()
-        if log.stat().st_size != size:
-            size, grown = log.stat().st_size, now
+        # Cargo says nothing while it works, so a new compiler process is progress too.
+        running = set(subprocess.run(["pgrep", "-f", "rustc --crate-name|swift-frontend|clang "], capture_output=True, text=True).stdout.split())
+        if log.stat().st_size != size or running - compilers:
+            size, grown, compilers = log.stat().st_size, now, compilers | running
         if now - began > (shots + 1) * 600:
             shots += 1
             snapshot(label, f"progress{shots:02d}", log)
@@ -76,6 +78,8 @@ def watch(process, log, label):
             snapshot(label, "stopped", log)
             os.killpg(process.pid, 9)
             process.wait()
+            # Script phases run in groups of their own and would hold cargo's lock for the next build.
+            subprocess.run(["pkill", "-9", "-f", "cargo|rustc|XCBBuildService|SWBBuildService"])
             return "timeout" if now > limit else "stalled"
     return process.returncode
 

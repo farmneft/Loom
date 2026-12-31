@@ -258,11 +258,14 @@ jobs:
           path: ${{ env.DD }}
           key: app-${{ steps.key.outputs.key }}-${{ github.run_id }}
           restore-keys: app-${{ steps.key.outputs.key }}-
+      - name: A newer Rust for Intel
+        # The app pins Rust 1.96.1, whose compiler spent an hour and more on loom_render for x86_64 without finishing.
+        run: |
+          sed -i '' 's/^channel = .*/channel = "1.100.0"/' rust/rust-toolchain.toml
+          rustup toolchain install 1.100.0 --profile minimal
       - name: Build and run
         env:
           LOOM_INPUT: ${{ inputs.loom }}
-          # A first look at where the app's build stands: snapshots every 15 minutes.
-          BUILD_MINUTES: "100"
         run: python3 -I .github/mac-app/main.py
       - if: always()
         uses: actions/upload-artifact@v4
