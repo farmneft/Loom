@@ -1464,7 +1464,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         let document = try LoomCompiler.compile("""
             state note = ""
             VStack {
-                ScrollView { TextField("Note", text: $note).rich(["entities": []]).frame(width: 200, height: 100) }.frame(width: 200, height: 40)
+                Rect().frame(width: 200, height: 30)
+                ScrollView { TextField("Note", text: $note).rich(["entities": []]).id("note").frame(width: 200, height: 100) }.frame(width: 200, height: 40)
             }
             """)
         var made: [HostField] = []
@@ -1483,6 +1484,9 @@ final class MacPageTests: XCTestCase, PageEvents {
         app.startSources()
         host.layoutSubtreeIfNeeded()
         let control = try XCTUnwrap(made.first)
+        let place = try XCTUnwrap(app.platformView.pageRect(id: "note"))
+        XCTAssertEqual(control.field.frame.minX, place.minX, accuracy: 1)
+        XCTAssertEqual(control.field.frame.minY, place.minY, accuracy: 1)
         XCTAssertNotNil(control.field.layer?.mask)
     }
 

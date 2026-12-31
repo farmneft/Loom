@@ -552,7 +552,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         for mount in slots.mounts.values where mount.pin != 0 {
             guard let control = mount.element.renderObject as? LoomNativeControl else { continue }
             let shift = pins.changes.shift(mount.pin) ?? 0
-            let frame = control.frame(for: mount.element.frame.offsetBy(dx: 0, dy: shift))
+            let frame = control.frame(for: pageFrame(mount).offsetBy(dx: 0, dy: shift))
             if let framed = control as? LoomHostFramedControl { framed.slotChanged(frame) }
             else if control.view.frame != frame { control.view.frame = frame }
             if let move = pins.changes.movements[mount.pin], let layer = control.view.layer {
@@ -645,7 +645,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             let element = mount.element
             guard page?.closed == false else { return false }
             if let artwork = element.renderObject as? LoomHostedLayer {
-                if artwork.playsMedia { artwork.setPlayable(LoomHostedPlayback.shows(element, in: bounds) { $0.frame }) }
+                if artwork.playsMedia { artwork.setPlayable(makeHostField == nil ? LoomHostedPlayback.shows(element, in: bounds) { $0.frame } : pageFrame(mount).intersects(bounds)) }
                 continue
             }
             let isField = element.kind == .textField
@@ -676,18 +676,21 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
             let child = control.view
             if child.superview !== self { addSubview(child) }
             hosted.append((mount.rank, child))
-            let frame = control.frame(for: element.frame)
+            let frame = control.frame(for: pageFrame(mount))
             if let framed = control as? LoomHostFramedControl { framed.slotChanged(frame) }
             else if child.frame != frame { child.frame = frame }
             if child.layer == nil { child.wantsLayer = true }
             guard let layer = child.layer else { continue }
             let anchor = layer.position
-            let opacity = mount.level * Float(element.parent?.style.opacity ?? 1)
+            let opacity = mount.level * Float(makeHostField == nil ? element.parent?.style.opacity ?? 1 : mount.opacity)
             LoomLayerTransaction.still {
                 layer.opacity = opacity
                 layer.transform = .init((mount.pose ?? .identity).hostedViewPose(anchor: anchor, isFlipped: isFlipped))
             }
-            if isField { _ = LoomView.clipNative(control, at: child.frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame } }
+            if makeHostField != nil {
+                let clips = clipElements(mount)
+                withExtendedLifetime(clips) { _ = LoomView.clipNative(control, at: child.frame, ancestors: clips.first, isFlipped: isFlipped) { $0.frame } }
+            }
             if layer.mask == nil, mount.tracks.contains(where: { $0.kind == 7 || $0.kind == 8 }) {
                 let mask = CAShapeLayer()
                 mask.frame = layer.bounds
@@ -714,6 +717,20 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var tracksPointerDuringDrag = false { didSet { if tracksPointerDuringDrag != oldValue { updateTrackingAreas() } } }
     package var pointerTrackingRects: [CGRect]? { didSet { if pointerTrackingRects != oldValue { updateTrackingAreas() } } }
 
+    private func pageFrame(_ mount: LoomPageSlots.Mount) -> CGRect {
+        let inside = makeHostField == nil ? nil : mount.clips.first { $0.kind != .bounds && $0.kind != .own }?.outline.rect.origin
+        return mount.element.frame.offsetBy(dx: inside?.x ?? 0, dy: inside?.y ?? 0)
+    }
+    private func clipElements(_ mount: LoomPageSlots.Mount) -> [Element] {
+        let elements = mount.clips.filter { $0.kind != .own }.map { clip in
+            let corners = clip.outline.corners
+            let radii: LoomRecord = ["topLeading": .double(Double(corners.topLeading)), "topTrailing": .double(Double(corners.topTrailing)),
+                                     "bottomLeading": .double(Double(corners.bottomLeading)), "bottomTrailing": .double(Double(corners.bottomTrailing))]
+            return Element.slotAncestor(.zstack, clip.outline.rect, corners: .record(radii), path: clip.path.map(LoomApp.Value.string) ?? .null, radius: 0, clips: true)
+        }
+        for (element, above) in zip(elements, elements.dropFirst()) { element.adoptSlot(element.frame, under: above) }
+        return elements
+    }
     private var hostedFields: [(element: Element, input: LoomNativeTextInput, rank: Int)] {
         slots.mounts.values.compactMap { mount in (mount.element.renderObject as? LoomNativeTextInput).map { (mount.element, $0, mount.rank) } }
     }
