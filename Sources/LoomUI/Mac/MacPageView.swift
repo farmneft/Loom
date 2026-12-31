@@ -382,6 +382,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
     package func shake(id: String, silent: Bool) {
         shakeLayers(id: id)
+        if let field = mountedFields.first(where: { LoomFocusTraversal.fieldId($0.element) == id }) {
+            field.input.shake(silent: silent)
+            return
+        }
         if silent { send([.int(16), .string(id), .int(2)]) }
         else {
             if session.document.has(.textField) { _ = focusField(id: id, selectAll: true) }
