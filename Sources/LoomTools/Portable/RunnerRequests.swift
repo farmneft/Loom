@@ -48,7 +48,10 @@ extension LoomDeveloperTools {
             scenario.theme = dark ? "dark" : nil
             let page = context?(dark) ?? self.context(for: scenario)
             let host = LoomFunctionHost(libraries: registry, environment: page.makeEnvironment(), text: TextSystem(theme: page.theme))
-            host.imageSizes = { name in page.theme.images?(name).map { CGSize(width: $0.width, height: $0.height).applying(.init(scaleX: 1 / page.theme.resolvedImageScale(fallback: 2), y: 1 / page.theme.resolvedImageScale(fallback: 2))) } }
+            host.imageSizes = { name in
+                let scale = page.theme.resolvedImageScale(fallback: 2)
+                return page.theme.images?(name).map { CGSize(width: CGFloat($0.width) / scale, height: CGFloat($0.height) / scale) }
+            }
             return host
         }
         request["host"] = hosts[0].id.map { Int($0) }
