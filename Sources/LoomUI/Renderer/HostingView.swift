@@ -13,7 +13,7 @@ extension Screen: LoomScrollSurface {
     var hostBounces: Bool { hostingView?.scrollElasticity != LoomScrollElasticity.none }
     var hostRow: Element? { hostingView?.accessibilityRow }
     func hostRaises(_ e: Element) -> Bool { hostingView?.raises(e) != false }
-    func hostTakesRaised(_ p: CGPoint, over scroll: ObjectIdentifier) -> Bool { hostingView?.takesRaisedPress(at: p, over: scroll) == true }
+    func hostTakesRaised(_ p: CGPoint, over scroll: Int) -> Bool { hostingView?.takesRaisedPress(at: p, over: scroll) == true }
     var hostLeavesOut: (Element) -> Bool { hostingView?.leavesOutAccessibilityRow() ?? { _ in false } }
     func hostFocuses(_ e: Element) { hostingView?.focusHostedControl(e) }
     func hostShows(_ e: Element) -> Bool { hostingView?.prepareAccessibilityRowAction(e) != false }
@@ -57,7 +57,7 @@ extension Screen {
     var hostBounces: Bool { true }
     var hostRow: Element? { nil }
     func hostRaises(_ e: Element) -> Bool { true }
-    func hostTakesRaised(_ p: CGPoint, over scroll: ObjectIdentifier) -> Bool { false }
+    func hostTakesRaised(_ p: CGPoint, over scroll: Int) -> Bool { false }
     var hostLeavesOut: (Element) -> Bool { { _ in false } }
     func hostFocuses(_ e: Element) {}
     func hostShows(_ e: Element) -> Bool { true }
