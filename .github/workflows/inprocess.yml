@@ -1,0 +1,70 @@
+name: Runner in process
+on:
+  push:
+    branches: ['ci-mac-runner-lines']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: App pages (public, sparse, the commit of run 52903014440)
+        run: |
+          git init -q ../app
+          cd ../app
+          git remote add origin https://github.com/TelegramMessenger/telegram-macos.git
+          git sparse-checkout init --no-cone
+          printf '%s\n' '*.loom' '*.json' '*.strings' 'tools/loom/theme/*' > .git/info/sparse-checkout
+          git fetch -q --depth 1 --filter=blob:none origin ef0c4f29a6d64506c323fcacf9a050a52290d7f9
+          git checkout -q FETCH_HEAD
+          git log -1 --format='app %H'
+      - name: Profile, lists and the Swift results of run 52903014440
+        run: |
+          mkdir -p "$RUNNER_TEMP/cmp" && tar xzf ci/inprocess/profile.tgz -C "$RUNNER_TEMP/cmp"
+          tar xzf ci/inprocess/swift.tgz -C "$RUNNER_TEMP/cmp"
+          (cd ../app && find . -name '*.test.loom' | sed 's#^\./##' | grep -E '/(calls\.groupcall|wallet\.chatCard|wallet\.transaction|qr\.username|imagecanvas\.badge|chatlist\.list)\.test\.loom$' | sort) > "$RUNNER_TEMP/cmp/app.list"
+          git ls-files '*.test.loom' | sort > "$RUNNER_TEMP/cmp/loom.list"
+          wc -l "$RUNNER_TEMP"/cmp/*.list
+          cp ci/inprocess/CompareProbeTests.swift Tests/LoomToolsPortableTests/
+          cat > "$RUNNER_TEMP/cmp/run.sh" <<'SH'
+          side="$1"; C="$RUNNER_TEMP/cmp"
+          for name in app loom; do
+            root="$PWD/../app"; [ $name = loom ] && root="$PWD"
+            : > "$C/$side-$name.tsv"
+            for try in $(seq 1 25); do
+              if CMP_SIDE="$side" CMP_ROOT="$root" CMP_LIST="$C/$name.list" CMP_OUT="$C/$side-$name.tsv" CMP_PROF="$C/prof" \
+                  perl -e 'alarm 3000; exec @ARGV' swift test --skip-build --filter CompareProbeTests > "$C/$side-$name-$try.log" 2>&1; then break; fi
+              echo "restart $side $name $try after: $(tail -1 "$C/$side-$name.tsv")" | tee -a "$C/$side-restarts.txt"
+              grep -E "error:|Fatal|fatal|panicked|signal" "$C/$side-$name-$try.log" | tail -5 | tee -a "$C/$side-restarts.txt"
+            done
+            wc -l "$C/$side-$name.tsv"
+          done
+          SH
+      - run: bash Scripts/build-rust.sh
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - name: Rust runner in this process
+        run: bash "$RUNNER_TEMP/cmp/run.sh" rust
+      - name: The runner asks about lines
+        if: always()
+        run: swift test --skip-build --filter 'RunnerHostFunctionTests' 2>&1 | tee "$RUNNER_TEMP/cmp/rust-unit.log" | grep -E "error:|Executed" | sort -u | head -30
+      - name: Differences
+        if: always()
+        run: python3 ci/inprocess/diff.py "$RUNNER_TEMP/cmp" rust
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inprocess
+          path: |
+            ${{ runner.temp }}/cmp/*.tsv
+            ${{ runner.temp }}/cmp/*restarts.txt
+            ${{ runner.temp }}/cmp/rust-*.log
