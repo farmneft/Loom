@@ -1,0 +1,29 @@
+name: Tests that ask test() on the Mac
+on:
+  push:
+    branches: ['ci-mac-runner-test-body-2']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - name: Tests that ask `test`
+        run: swift test --skip-build --filter 'LoomToolsPortableTests|TextMeasureDocumentTests|ScenarioExpectationTests|CommandComponentScaffoldTests|FixtureLibraryIsolationTests|PointerAnchorTests|TestToolsTrialTests|LoomDeveloperToolsTests|ValueChangeLoomTestTests|MultilineTextFieldTests|SegmentsWidthTests|TestFunctionCallTests|ImageSizeTests|ViewThatFitsTests|EngineGapsFlowTests|DeveloperCommandDiagnosticsTests' 2>&1 | tee tests-new.log | grep -E "error:|Executed|with [0-9]+ failures|signal" | sort -u | head -200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests-new
+          path: tests-new.log
