@@ -1098,6 +1098,8 @@ pub(crate) mod tests {
 
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicUsize = AtomicUsize::new(0);
+    /// The threads that host 21 was asked on for `shop.price`, a function it wrote itself.
+    pub(crate) static PRICED_ON: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
 
     pub(crate) extern "C" fn native(host: u64, kind: u32, request: u64, length: usize) {
         let question = crate::find::<Vec<u8>>(request).unwrap();
@@ -1124,6 +1126,15 @@ pub(crate) mod tests {
         }
         if kind == TRANSLATION && host == 17 {
             assert!(answer(request, Some(b"word")));
+            return;
+        }
+        if kind == FUNCTION && host == 21 {
+            if question.windows(10).any(|at| at == b"shop.price") {
+                PRICED_ON.lock().unwrap().push(std::thread::current().id());
+                w.byte(5).unwrap();
+                w.string("$7").unwrap();
+                assert!(answer(request, Some(&w.0)));
+            }
             return;
         }
         if kind == FUNCTION && host == 3 {

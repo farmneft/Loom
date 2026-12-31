@@ -216,40 +216,23 @@ mod tests {
         super::call(request, &channel().0)
     }
 
-    static PRICED_ON: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
-
-    /// A page whose host has written `shop.price` itself, as an app does in Swift.
-    extern "C" fn shop(host: u64, kind: u32, request: u64, length: usize) {
-        if kind != crate::page::host::FUNCTION {
-            return crate::page::host::tests::native(host, kind, request, length);
-        }
-        let question = crate::find::<Vec<u8>>(request).unwrap();
-        let asked = function_request("shop.price", &[Value::string("7")]).unwrap();
-        if **question != asked {
-            return;
-        }
-        PRICED_ON.lock().unwrap().push(std::thread::current().id());
-        let answer = [b"LPI1".as_slice(), &[5], &2u32.to_le_bytes(), b"$7"].concat();
-        assert!(crate::page::host::answer(request, Some(&answer)));
-    }
-
     #[test]
     fn a_function_of_the_host_is_asked_of_its_page_on_the_calling_thread() {
         let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
         let opening = crate::page::host::tests::opening();
-        let asker = crate::page::host::Asker::new(1, shop);
+        let asker = crate::page::host::Asker::new(21, crate::page::host::tests::native);
         let page = crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id;
         assert_ne!(page, 0);
 
         let folder = super::super::support::Folder::new();
-        std::fs::write(folder.join("card.loom"), "import shop\nText(shop.price(\"7\")).id(\"price\")").unwrap();
+        std::fs::write(folder.join("card.loom"), "import shop\nimport format\nText(shop.price(\"7\")).id(\"price\")\nText(format.duration(65)).id(\"time\")").unwrap();
         std::fs::write(
             folder.join("card.test.loom"),
-            "test \"the price is the host's\" {\n    expect(element(\"price\").text == \"$7\")\n}\n",
+            "test \"the price is the host's\" {\n    expect(element(\"price\").text == \"$7\")\n    expect(element(\"time\").text == \"1:05\")\n}\n",
         )
         .unwrap();
         let libraries = loom_compiler::json::parse(
-            r#"[{"name":"shop","functions":[{"name":"shop.price","parameters":["item"]}]}]"#,
+            r#"[{"name":"shop","functions":[{"name":"shop.price","parameters":["item"]}]},{"name":"format","functions":[{"name":"format.duration","parameters":["seconds"]}]}]"#,
         )
         .unwrap();
         let passed = |host: Option<u64>| {
@@ -270,7 +253,7 @@ mod tests {
         };
         let (held, report) = passed(Some(page));
         assert!(held, "{report}");
-        let asked = PRICED_ON.lock().unwrap().clone();
+        let asked = crate::page::host::tests::PRICED_ON.lock().unwrap().clone();
         assert!(!asked.is_empty());
         assert!(asked.iter().all(|&thread| thread == std::thread::current().id()));
         assert!(!passed(None).0);
@@ -282,7 +265,7 @@ mod tests {
             let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
             assert_eq!(answer[0], 0, "{}", String::from_utf8_lossy(&answer[1..]));
         };
-        PRICED_ON.lock().unwrap().clear();
+        crate::page::host::tests::PRICED_ON.lock().unwrap().clear();
         let file = folder.join("card.loom");
         ask([
             ("operation", Value::string("measureBudget")),
@@ -290,7 +273,7 @@ mod tests {
             ("libraries", libraries.clone()),
             ("host", Value::Int(page as i64)),
         ]);
-        assert!(!PRICED_ON.lock().unwrap().is_empty());
+        assert!(!crate::page::host::tests::PRICED_ON.lock().unwrap().is_empty());
     }
 
     #[test]

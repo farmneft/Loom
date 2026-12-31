@@ -316,7 +316,7 @@ impl Screen<'_> {
             } else if let Some(v) = script {
                 values.push(v);
                 Some(values.len() - 1)
-            } else if source || name == "time.media" || p.host_functions.is_some() {
+            } else if source || name == "time.media" {
                 None
             } else if name.starts_with("format.")
                 || name.starts_with("text.")
@@ -324,6 +324,8 @@ impl Screen<'_> {
                 || name.starts_with("motion.")
             {
                 continue;
+            } else if p.host_functions.is_some() {
+                None
             } else {
                 values.push(&Value::Null);
                 Some(values.len() - 1)
