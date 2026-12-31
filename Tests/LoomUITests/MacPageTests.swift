@@ -87,6 +87,26 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
     @available(macOS 14.0, *)
+    func testElementPictureWithoutAWindowHasTheAskedScale() throws {
+        let document = try LoomCompiler.compile(##"VStack { Rect().fill("#FF0000").frame(width: 40, height: 20).id("box") }"##)
+        for direct in [false, true] {
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = direct ? "box" : "another"
+            let app = LoomApplicationPage(id: "box", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            app.startSources()
+            app.platformView.updateNow()
+            XCTAssertNil(app.platformView.window)
+            XCTAssertEqual(app.platformView is LoomMacPageView, direct)
+            let picture = try XCTUnwrap(app.platformView.snapshot(id: "box", scale: 3))
+            XCTAssertEqual([picture.width, picture.height], [120, 60])
+            let color = try XCTUnwrap(NSBitmapImageRep(cgImage: picture).colorAt(x: 60, y: 30))
+            XCTAssertGreaterThan(color.redComponent, 0.9)
+            XCTAssertLessThan(color.blueComponent, 0.3)
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageRefusesUntrustedDestinations() throws {
         let document = try LoomCompiler.compile("Text(\"page\")")
         var context = LoomUIContext(theme: .light, localize: { $0 })
