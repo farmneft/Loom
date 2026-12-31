@@ -59,8 +59,6 @@ public final class Painter {
     var found: [ObjectIdentifier: [FoundMark]] = [:]
     var holdsRaised = false
     private(set) var scrollPlanes: Set<RaisedPlane> = []
-    var overMedia: [ObjectIdentifier: Element] = [:]
-    var raisedPlane: ((Element) -> RaisedPlane?)?
     var holdsContent = false
     var isStage = false
     var presentedElements: (() -> [Element])?
@@ -124,12 +122,6 @@ public final class Painter {
 
     func holdRaised(_ holds: Bool, over scrolls: Set<RaisedPlane> = []) {
         (holdsRaised, scrollPlanes) = (holds, scrolls)
-    }
-
-    func plane(of e: Element) -> RaisedPlane? {
-        guard e.style.aboveNatives || overMedia[ObjectIdentifier(e)] != nil else { return nil }
-        guard let raisedPlane else { return .view }
-        return raisedPlane(e).flatMap { $0 == .view || scrollPlanes.contains($0) ? $0 : nil }
     }
 
     public func look(_ e: Element) -> Look {
