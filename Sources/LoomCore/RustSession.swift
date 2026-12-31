@@ -115,7 +115,10 @@ public final class LoomFunctionHost: LoomRule {
     /// What a `test` request names as its `host`; nil if the page did not open.
     public var id: UInt64? { pageSession?.handle?.id }
 
-    fileprivate override func answer(_ name: String, _ args: [Value]) -> Value? { registry.callPure(name, args) }
+    // No answer for text leaves it to the measurement a page's session makes.
+    fileprivate override func answer(_ name: String, _ args: [Value]) -> Value? {
+        LoomTextMeasure.standardQueryNames.contains(name) ? nil : registry.callPure(name, args)
+    }
 }
 
 public final class LoomTestPage: LoomRule {

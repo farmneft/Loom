@@ -142,7 +142,9 @@ impl PureHost for Mocks<'_> {
 
     fn packet(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Vec<u8>>> {
         let Some(functions) = self.functions else { return Ok(None) };
-        if self.scripts.contains_key(name) || SYSTEM.iter().any(|library| name.starts_with(library)) {
+        // Without letters of the runner's own, a text is measured by the host that draws it.
+        let measures = self.letters.is_none() && loom_runtime::environment::asks_letters(name);
+        if self.scripts.contains_key(name) || (!measures && SYSTEM.iter().any(|library| name.starts_with(library))) {
             return Ok(None);
         }
         let args = args

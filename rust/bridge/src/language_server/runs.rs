@@ -308,6 +308,18 @@ mod tests {
                 answer.extend(side.to_le_bytes());
             }
             assert!(crate::page::host::answer(request, Some(&answer)));
+        } else if kind == crate::page::host::FUNCTION {
+            let question = crate::find::<Vec<u8>>(request).unwrap();
+            assert!(question.windows(12).any(|at| at == b"text.measure"), "{question:?}");
+            // [width, height, lines]
+            let mut answer = b"LPI1\x06\x03\0\0\0".to_vec();
+            for side in [456f64, 20.] {
+                answer.push(4);
+                answer.extend(side.to_le_bytes());
+            }
+            answer.push(3);
+            answer.extend(1i64.to_le_bytes());
+            assert!(crate::page::host::answer(request, Some(&answer)));
         } else {
             crate::page::host::tests::native(host, kind, request, length);
         }
@@ -322,10 +334,10 @@ mod tests {
         assert_ne!(page, 0);
 
         let folder = super::super::support::Folder::new();
-        std::fs::write(folder.join("card.loom"), "VStack { Text(\"hi\").id(\"title\") }").unwrap();
+        std::fs::write(folder.join("card.loom"), "import text\nVStack { Text(\"hi\").id(\"title\")\n    Text(\"\\(text.measure(\"hi\", 13)[0])\").id(\"asked\") }").unwrap();
         std::fs::write(
             folder.join("card.test.loom"),
-            "test \"the width is the host's\" {\n    expect(element(\"title\").frame.width == 123)\n}\n",
+            "test \"the width is the host's\" {\n    expect(element(\"title\").frame.width == 123)\n    expect(element(\"asked\").text == \"456\")\n}\n",
         )
         .unwrap();
         let passed = |host: Option<u64>| {

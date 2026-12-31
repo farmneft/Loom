@@ -465,7 +465,8 @@ impl<'a> Runner<'a> {
     ) -> Result<Prepared<'r>, String> {
         let fonts = match self.env.fonts {
             Fonts::Host(open)
-                if doc.functions.iter().any(|name| asks_letters(name))
+                if self.env.functions.is_none()
+                    && doc.functions.iter().any(|name| asks_letters(name))
                     && open(&Scenario::default()).text_queries().is_none() =>
             {
                 eprintln!("this page measures text itself, so its letters are 7×16 pt");
