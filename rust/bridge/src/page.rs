@@ -2579,14 +2579,14 @@ pub fn with_page_snapshot<T>(
     Some(work(live.page.snapshot().ok()?))
 }
 
-/// The host callback of an open page, to put the runner's questions to it.
-#[cfg(feature = "page-tests")]
 /// The text measurer of a page's host, for a runner of the same document.
 #[cfg(feature = "page-tests")]
 pub(crate) fn measurer(asker: host::Asker) -> Box<dyn loom_tools::runner::LayoutHost> {
     Box::new(Measurements { hosted: Some(Hosted::new(asker, false)), ..Measurements::default() })
 }
 
+/// The host callback of an open page, to put the runner's questions to it.
+#[cfg(feature = "page-tests")]
 pub(crate) fn asker(id: u64) -> Option<host::Asker> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;
