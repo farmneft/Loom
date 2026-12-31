@@ -197,6 +197,7 @@ pub(super) struct Screen<'a> {
     functions: &'a super::Functions,
     strings: Vec<(&'a str, &'a str)>,
     translations: &'a Arc<Translations>,
+    system: Option<&'a crate::check::System>,
     pub viewport: Viewport<'a>,
     pub doc: &'a Document,
     pub runtime: Session<'a>,
@@ -324,6 +325,8 @@ impl Screen<'_> {
                 || name.starts_with("motion.")
             {
                 continue;
+            } else if p.host_functions.is_some() {
+                None
             } else {
                 values.push(&Value::Null);
                 Some(values.len() - 1)
@@ -344,6 +347,7 @@ impl Screen<'_> {
                 host.text_queries(),
                 host.image_dimensions(),
                 dark,
+                p.host_functions.as_ref(),
             );
             let bindings = functions
                 .iter()
@@ -377,6 +381,10 @@ impl Screen<'_> {
                 .with_pure_host(&mocks)
                 .with_fact_host(&Formats::OPCODES, Formats::system().as_ref())
                 .with_library_host(Formats::system().clone());
+            let environment = match &p.system {
+                Some(system) => system(environment),
+                None => environment,
+            };
             let environment = if let Some(draws) = &symbols {
                 environment.with_symbols(draws)
             } else {
@@ -420,6 +428,7 @@ impl Screen<'_> {
                 functions: &p.functions,
                 strings,
                 translations: &p.translations,
+                system: p.system.as_ref(),
                 viewport: Viewport::new(doc, scenario, host, surface.scale, theme),
                 doc,
                 runtime,
@@ -1979,6 +1988,10 @@ impl Resolver for ScreenResolver<'_, '_> {
         let environment = Environment::new(&screen.strings, &[])
             .map_err(reason)?
             .with_translations(screen.translations.clone());
+        let environment = match screen.system {
+            Some(system) => system(environment),
+            None => environment,
+        };
         super::values::compute_in(code, environment)
     }
     fn document_function(&self, name: &str) -> bool {

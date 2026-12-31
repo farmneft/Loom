@@ -117,6 +117,9 @@ struct Prepared<'a> {
     fonts: Fonts,
     themes: Arc<[(String, Decoded)]>,
     journal: Option<std::rc::Rc<run::Log>>,
+    invoke: Option<Value>,
+    host_functions: Option<crate::check::HostFunctions>,
+    system: Option<crate::check::System>,
     simulate_mocks: bool,
     observer: Option<screen::Observer>,
 }
@@ -137,6 +140,9 @@ impl Prepared<'_> {
         let scenario = scenarios.resolve(test.scenario.as_deref().unwrap_or("default"))?;
         scenario.validate(&self.compiled, self.registry)?;
         Screen::run(self, scenario, |screen| {
+            if let Some(value) = &self.invoke {
+                screen.start_with(value)?
+            }
             for action in &scenario.actions {
                 screen.action(action)?
             }
@@ -184,7 +190,10 @@ fn run_file<'a>(
         }
     };
     let env = runner.env;
-    let source = read(&screen)?;
+    let source = match &env.source {
+        Some(source) => source.clone(),
+        None => read(&screen)?,
+    };
     let text = source.trim_start_matches('\u{feff}');
     let libraries = registry(&screen, env).map_err(|e| (1, e))?;
     let registry = libraries.as_ref();
@@ -457,7 +466,8 @@ impl<'a> Runner<'a> {
     ) -> Result<Prepared<'r>, String> {
         let fonts = match self.env.fonts {
             Fonts::Host(open)
-                if doc.functions.iter().any(|name| asks_letters(name))
+                if self.env.functions.is_none()
+                    && doc.functions.iter().any(|name| asks_letters(name))
                     && open(&Scenario::default()).text_queries().is_none() =>
             {
                 eprintln!("this page measures text itself, so its letters are 7×16 pt");
@@ -476,6 +486,9 @@ impl<'a> Runner<'a> {
             fonts,
             themes: self.env.themes.clone(),
             journal: None,
+            invoke: self.env.invoke.clone(),
+            host_functions: self.env.functions.clone(),
+            system: self.env.system.clone(),
             simulate_mocks: false,
             observer: None,
         })
