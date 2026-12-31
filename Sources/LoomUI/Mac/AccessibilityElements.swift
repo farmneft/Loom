@@ -59,7 +59,6 @@ extension LoomMacPageView {
     }
 
     package override func isAccessibilityElement() -> Bool { false }
-    /// The host's own field stands where the page would speak one that it does not draw.
     private func withHostFields(_ nodes: [Any]) -> [Any] {
         nodes.flatMap { node -> [Any] in
             guard let element = node as? LoomAccessibilityElement else { return [node] }

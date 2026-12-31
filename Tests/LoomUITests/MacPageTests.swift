@@ -1460,6 +1460,33 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testMacPageCutsAHostFieldOffAtItsScrollView() throws {
+        let document = try LoomCompiler.compile("""
+            state note = ""
+            VStack {
+                ScrollView { TextField("Note", text: $note).rich(["entities": []]).frame(width: 200, height: 100) }.frame(width: 200, height: 40)
+            }
+            """)
+        var made: [HostField] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+            made.append(HostField(changed))
+            return made.last
+        })
+        context.platform.directPage = "rich"
+        let app = LoomApplicationPage(id: "rich", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let control = try XCTUnwrap(made.first)
+        XCTAssertNotNil(control.field.layer?.mask)
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""
