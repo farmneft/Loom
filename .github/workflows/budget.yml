@@ -1,0 +1,67 @@
+name: Budgets both ways
+on:
+  push:
+    branches: ['ci-mac-budget']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-26-intel
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: App documents (public, sparse)
+        run: |
+          git init -q ../app
+          cd ../app
+          git remote add origin https://github.com/TelegramMessenger/telegram-macos.git
+          git sparse-checkout init --no-cone
+          printf '%s\n' '*.loom' '*.json' '*.strings' 'tools/loom/theme/*' > .git/info/sparse-checkout
+          git fetch -q --depth 1 --filter=blob:none origin 36f7e425cb26b1fbc72dc6fa5d365984a0ccee55
+          git checkout -q FETCH_HEAD
+          git log -1 --format='app %H'
+      - name: Profile and list
+        run: |
+          mkdir -p "$RUNNER_TEMP/b" && tar xzf ci/budget/profile.tgz -C "$RUNNER_TEMP/b"
+          (cd ../app && find . -name '*.loom' -not -name '*.test.loom' -not -name '*.mock.loom' | sed 's#^\./##' | sort) > "$RUNNER_TEMP/b/app.list"
+          wc -l "$RUNNER_TEMP/b/app.list"
+          cp ci/budget/BudgetProbeTests.swift Tests/LoomToolsPortableTests/
+          cat > "$RUNNER_TEMP/b/run.sh" <<'SH'
+          side="$1"; C="$RUNNER_TEMP/b"
+          : > "$C/$side.tsv"
+          for try in $(seq 1 60); do
+            if BUDGET_SIDE="$side" BUDGET_ROOT="$PWD/../app" BUDGET_LIST="$C/app.list" BUDGET_OUT="$C/$side.tsv" BUDGET_PROF="$C/prof" \
+                perl -e 'alarm 1500; exec @ARGV' swift test -c release -Xswiftc -enable-testing --skip-build --filter BudgetProbeTests > "$C/$side-$try.log" 2>&1; then break; fi
+            echo "restart $side $try after: $(tail -1 "$C/$side.tsv" | cut -c1-200)" | tee -a "$C/$side-restarts.txt"
+            grep -E "error:|Fatal|fatal|panicked|signal" "$C/$side-$try.log" | tail -3 | tee -a "$C/$side-restarts.txt"
+          done
+          grep -vc '#start' "$C/$side.tsv"
+          SH
+      - run: bash Scripts/build-rust.sh
+      - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - name: Swift budget
+        run: bash "$RUNNER_TEMP/b/run.sh" swift
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-${{ matrix.round }}
+          path: ${{ runner.temp }}/b/swift*
+      - name: Rust budget
+        run: bash "$RUNNER_TEMP/b/run.sh" rust
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-${{ matrix.round }}
+          path: ${{ runner.temp }}/b/rust*
