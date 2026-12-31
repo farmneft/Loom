@@ -1,0 +1,23 @@
+name: loom_task on the Mac
+on:
+  push:
+    branches: ['ci-mac-loom-task-only']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - run: swift test --skip-build --filter 'OverrideHistoryTests' 2>&1 | tee tests.log | grep -E "error:|Executed|with [0-9]+ failures|signal" | sort -u | head -60
