@@ -91,7 +91,7 @@ def build(label):
     command = ["xcodebuild", "-workspace", "Telegram-Mac.xcworkspace", "-scheme", "Telegram", "-configuration", "Debug",
                "-destination", "platform=macOS,arch=" + os.uname().machine, "-derivedDataPath", DD, "ONLY_ACTIVE_ARCH=YES", "-skipPackagePluginValidation", "-skipMacroValidation",
                "-IgnoreFileSystemDeviceInodeChanges=YES", "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO",
-               "COMPILER_INDEX_STORE_ENABLE=NO", "-jobs", "4", "-showBuildTimingSummary", "build"]
+               "COMPILER_INDEX_STORE_ENABLE=NO", "-IDEBuildingContinueBuildingAfterErrors=YES", "-jobs", "4", "-showBuildTimingSummary", "build"]
     with open(log, "w") as handle:
         process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
         code = watch(process, log, label)
@@ -121,6 +121,11 @@ def main():
                                                   "B06355FE9D31E7CDE8631BC8 /* PBXTargetDependency */,")]
     assert len(lines) - len(kept) == 2, len(lines) - len(kept)
     project.write_text("".join(kept))
+    # Xcode 26.6 takes this scale for a Double and will not put it in a (CGFloat, CGSize).
+    plan = ROOT / "packages/MediaDecodeXPC/Sources/MediaDecodeValidation/MediaDecodeFramePlan.swift"
+    text = plan.read_text()
+    plan.write_text(text.replace("return (scale, CGSize(width: max(1, width)", "return (CGFloat(scale), CGSize(width: max(1, width)"))
+    assert text != plan.read_text()
     pinned = out("git", "-C", "packages/Loom", "rev-parse", "HEAD").strip()
     failed = False
     for entry in revisions():
