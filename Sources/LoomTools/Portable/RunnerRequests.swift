@@ -1,5 +1,6 @@
 import Foundation
 @_spi(LoomTools) import LoomCore
+@_spi(LoomTools) import LoomUI
 
 /// The same questions put to the Rust runner in loom-bridge, which holds it with the feature
 /// `page-tests`. `source` is the text of the screen under test, and the functions of `registry`
@@ -33,7 +34,8 @@ public extension LoomDeveloperTools {
         request["strings"] = strings
         request["trust"] = trust == .app ? "app" : trust == .user ? "user" : "untrusted"
         if let root, let themes = profile.tooling.themeDirectory { request["themes"] = root.appendingPathComponent(themes).path }
-        let host = LoomFunctionHost(libraries: registry)
+        let context = context(for: LoomScenario())
+        let host = LoomFunctionHost(libraries: registry, environment: context.makeEnvironment(), text: TextSystem(theme: context.theme))
         request["host"] = host.id.map { Int($0) }
         request["measures"] = host.measures
         return try withExtendedLifetime(host) { try LoomToolRequest.run(operation, request) }

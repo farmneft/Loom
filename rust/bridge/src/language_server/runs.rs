@@ -184,7 +184,7 @@ fn running(request: &Value, questions: &Sender<Question>) -> Result<Environment,
     let host = request.integer("host").and_then(|page| u64::try_from(page).ok());
     env.functions = host.map(|page| functions(questions, page));
     // A host without a text system answers no text question, and every size would be zero.
-    if let Some(page) = host
+    if host.is_some()
         && matches!(request.field("measures"), Value::Bool(true))
     {
         env.fonts = Fonts::Host(measurer);

@@ -105,25 +105,28 @@ public class LoomRule {
 public final class LoomFunctionHost: LoomRule {
     private let registry: LoomLibraries
 
-    /// The runner takes its text sizes from `text`; without one it measures with letters of its own.
-    public init(libraries: LoomLibraries, text: TextMeasurer? = nil) {
+    /// With the `environment` and `text` of a live page the runner takes its text sizes from them;
+    /// without them it measures with letters of its own.
+    public init(libraries: LoomLibraries, environment: LoomEnvironment? = nil, text: TextMeasurer? = nil) {
         registry = libraries
         measurer = text
         let blank = Document(title: "", state: [], linked: [], actions: [], nodes: [Node(kind: .spacer)], root: 0,
                              functions: [], handlers: [], sources: [], meta: [:], vectors: [])
-        super.init(blank, blank, nil, [:], nil, .app, nil)
+        super.init(blank, blank, environment, [:], nil, .app, nil)
         pageSession?.text = text
     }
 
-    private var measurer: TextMeasurer?
+    private let measurer: TextMeasurer?
     public var measures: Bool { measurer != nil }
 
     /// What a `test` request names as its `host`; nil if the page did not open.
     public var id: UInt64? { pageSession?.handle?.id }
 
-    // No answer for text leaves it to the measurement a page's session makes.
+    // A function of text is answered as a page's binding of the same name answers it.
     fileprivate override func answer(_ name: String, _ args: [Value]) -> Value? {
-        LoomTextMeasure.standardQueryNames.contains(name) ? nil : registry.callPure(name, args)
+        guard LoomTextMeasure.standardQueryNames.contains(name) else { return registry.callPure(name, args) }
+        guard LoomStandardLibrary.environmentQueries[name] == nil, let layout = environment as? LoomSpanTextLayout else { return nil }
+        return LoomTextMeasure.hostMeasurement(name, args, layout: layout)
     }
 }
 

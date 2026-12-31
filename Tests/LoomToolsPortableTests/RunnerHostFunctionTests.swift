@@ -77,4 +77,29 @@ final class RunnerHostFunctionTests: XCTestCase {
         XCTAssertEqual(try passed(), 1)
         withExtendedLifetime((silent, host)) {}
     }
+
+    func testTheRustRunnerMeasuresTextAsTheSwiftRunnersLivePageDoes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-live-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = "import text\nVStack { Text(\"Wide letters: WWWW iiii\").id(\"title\")\n    Text(\"Second line\").font(size: 24, weight: .bold).id(\"big\")\n    Text(\"\\(text.measure(\"Wide letters: WWWW iiii\", 13)[0])\").id(\"asked\") }"
+        try source.write(to: folder.appendingPathComponent("card.loom"), atomically: true, encoding: .utf8)
+        let test = folder.appendingPathComponent("card.test.loom")
+        try """
+        test "a text" {
+            expect(element("title").frame == ["x": -1, "y": 0, "width": 0, "height": 0])
+        }
+        test "a bigger text" {
+            expect(element("big").frame == ["x": -1, "y": 0, "width": 0, "height": 0])
+        }
+        test "a measurement" {
+            expect(element("asked").text == "")
+        }
+        """.write(to: test, atomically: true, encoding: .utf8)
+        let tools = LoomDeveloperTools()
+        let live = try tools.test(test).tests.map(\.error)
+        let runner = try tools.runnerTest(fixture: test, source: source, registry: .standard).tests.map(\.error)
+        XCTAssertEqual(live.count, 3)
+        XCTAssertEqual(runner, live)
+    }
 }
