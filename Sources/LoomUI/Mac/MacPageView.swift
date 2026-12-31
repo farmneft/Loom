@@ -32,6 +32,11 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private var layerFactory: LoomHostedLayerFactory?
     var sounds: LoomAudioAssetSource?
     private var slots = LoomPageSlots()
+    /// Set when the page has fields with formatting: the host's own controls edit all its fields, as on `LoomView`.
+    private var makeField: LoomNativeControlFactory?
+    private var focusWatch: NSKeyValueObservation?
+    /// What each field's control was last given. A scroll moves a field without changing it.
+    private var fieldUpdates: [ObjectIdentifier: (style: Style, theme: Int, size: CGSize)] = [:]
     private var tracking: NSTrackingArea?
     private var reducedMotion = false
     private var composition: LoomApp.Value?
@@ -62,6 +67,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
+        if display.providesTextFields && document.uses(.rich) { makeField = context.makeNativeControl }
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -209,6 +215,9 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         renderer.space = LoomRasterSpace.of(window)
         display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
         if window != nil { needsLayout = true }
+        focusWatch = makeField == nil ? nil : window?.observe(\.firstResponder) { [weak self] _, _ in
+            if Thread.isMainThread { self?.publishFocusedField() } else { DispatchQueue.main.async { self?.publishFocusedField() } }
+        }
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
 
@@ -272,6 +281,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if text.theme.isDark { flags |= 1 }
         if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
         if reducedMotion { flags |= 4 }
+        if makeField != nil { flags |= 128 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
                                        .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
         if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) {
@@ -307,12 +317,13 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 return
             }
         }
-        let changedSlots = session.document.has(.media) ? slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, [:],
-            follows: { _ in true }, remove: Self.releaseSlot) : false
+        let fields = makeField == nil ? [] : [LoomApp.Value.int(Int(NodeKind.textField.rawValue))]
+        let changedSlots = session.document.has(.media) || makeField != nil ? slots.update(handle, [.int(Int(NodeKind.media.rawValue))] + fields, session.document, [:],
+            controls: makeField != nil, follows: { _ in true }, remove: Self.releaseSlot) : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
         if !shown { releaseSlots() }
-        let mounted = shown && (changedSlots != true || mountSlots())
+        let mounted = shown && (changedSlots != true && !(appearance && makeField != nil) || mountSlots())
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false { onUpdate?(LoomMetrics()) }
     }
@@ -377,6 +388,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private func releaseSlots() {
         for slot in slots.mounts.values { Self.releaseSlot(slot.element) }
         slots = LoomPageSlots()
+        fieldUpdates = [:]
     }
 
     private func mountSlots() -> Bool {
@@ -389,15 +401,30 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 if artwork.playsMedia { artwork.setPlayable(LoomHostedPlayback.shows(element, in: bounds) { $0.frame }) }
                 continue
             }
-            guard let media else { continue }
+            let isField = element.kind == .textField
+            guard let factory = isField ? makeField : media else { continue }
             let existing = element.renderObject as? LoomNativeControl
-            guard let control = existing ?? media(element, { [weak self, weak element] value in
-                guard let self, let element, element.renderObject != nil, let change = element.style.onChange else { return }
-                session.perform(action: change, on: element, arguments: [value], directInput: true)
+            guard let control = existing ?? factory(element, { [weak self, weak element] value in
+                guard let self, let element, element.renderObject != nil else { return }
+                if element.kind == .textField {
+                    LoomNativeControlChange.apply(value, to: element, in: session) { _ in [] }
+                } else if let change = element.style.onChange {
+                    session.perform(action: change, on: element, arguments: [value], directInput: true)
+                }
             }) else { continue }
             guard page?.closed == false else { return false }
+            if existing == nil, let input = control as? LoomNativeTextInput {
+                input.onSubmit = { [weak self, weak element] text in
+                    guard let self, let element, element.renderObject != nil else { return }
+                    LoomNativeControlChange.submit(text, of: element, in: session, field: nil)
+                }
+            }
             element.renderObject = control
-            control.update(element, theme: text.theme, animated: false)
+            let given = (style: element.styleCopy, theme: text.theme.identity, size: element.frame.size)
+            if !isField || existing == nil || fieldUpdates[ObjectIdentifier(element)].map({ $0 != given }) != false {
+                if isField { fieldUpdates[ObjectIdentifier(element)] = given }
+                control.update(element, theme: text.theme, animated: false)
+            }
             guard page?.closed == false, element.renderObject === control else { return false }
             let child = control.view
             if child.superview !== self { addSubview(child) }
@@ -413,6 +440,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 layer.opacity = opacity
                 layer.transform = .init((mount.pose ?? .identity).hostedViewPose(anchor: anchor, isFlipped: isFlipped))
             }
+            if isField { clip(control, to: mount.ancestors) }
             if layer.mask == nil, mount.tracks.contains(where: { $0.kind == 7 || $0.kind == 8 }) {
                 let mask = CAShapeLayer()
                 mask.frame = layer.bounds
@@ -426,6 +454,42 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
         return true
+    }
+
+    /// A field that a scroll view cuts off is cut off too.
+    private func clip(_ control: LoomNativeControl, to ancestors: [Element]) {
+        let child = control.view
+        let visible = ancestors.reduce(child.frame) { rect, ancestor in
+            HostedClipPlan.clip(of: ancestor, viewports: control.clipsToScrollViewport) == nil ? rect : rect.intersection(ancestor.frame)
+        }
+        guard let layer = child.layer else { return }
+        LoomLayerTransaction.still {
+            if visible == child.frame { layer.mask = nil; return }
+            let mask = layer.mask ?? CALayer()
+            mask.backgroundColor = CGColor.black
+            mask.frame = visible.isNull ? .zero : convert(visible, to: child)
+            layer.mask = mask
+        }
+    }
+
+    private var mountedFields: [(element: Element, input: LoomNativeTextInput)] {
+        slots.mounts.values.sorted { $0.rank < $1.rank }.compactMap { mount in
+            (mount.element.renderObject as? LoomNativeTextInput).map { (mount.element, $0) }
+        }
+    }
+    func hostField(_ identity: UInt64) -> NSView? {
+        makeField == nil ? nil : (slots.mounts[identity]?.element.renderObject as? LoomNativeTextInput)?.view
+    }
+    private var focusedField: Element? {
+        guard let view = window?.firstResponder as? NSView else { return nil }
+        return mountedFields.first { view === $0.input.responder || view.isDescendant(of: $0.input.view) }?.element
+    }
+    private func publishFocusedField() {
+        // The page publishes its own editors itself.
+        guard page?.closed == false, window?.firstResponder !== self, session.document.slot(named: FocusPlan.focusedFieldSlot) != nil else { return }
+        let id = focusedField.flatMap(LoomFocusTraversal.fieldId) ?? ""
+        session.set(FocusPlan.focusedFieldSlot, .string(id))
+        needsLayout = true
     }
 
     override func updateTrackingAreas() {
@@ -544,14 +608,30 @@ extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NS
               var reply = session.handle?.observe([.string("firstEditor")]) else { return nil }
         return reply.integer(8)
     }
-    var hasTextInput: Bool { firstEditor != nil }
+    var hasTextInput: Bool { !mountedFields.isEmpty || firstEditor != nil }
     func firstTextInputResponder() -> LoomPlatformResponder? {
+        if makeField != nil {
+            updateNow()
+            if let field = mountedFields.first(where: { !$0.element.style.disabled })?.input.responder { return field }
+        }
         guard let id = firstEditor else { return nil }
         return isEditable || send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) ? self : nil
     }
-    var focusedFieldId: String? { window?.firstResponder === self ? session.value(of: FocusPlan.focusedFieldSlot)?.asString.flatMap { $0.isEmpty ? nil : $0 } : nil }
+    var focusedFieldId: String? {
+        if let field = focusedField { return LoomFocusTraversal.fieldId(field) }
+        return window?.firstResponder === self ? session.value(of: FocusPlan.focusedFieldSlot)?.asString.flatMap { $0.isEmpty ? nil : $0 } : nil
+    }
     func focusField(id: String, selectAll: Bool) -> Bool {
-        guard !id.isEmpty, let window, send([.int(16), .string(id), .int(selectAll ? 1 : 0)]) else { return false }
+        guard !id.isEmpty, let window else { return false }
+        if makeField != nil {
+            updateNow()
+            if let field = mountedFields.first(where: { LoomFocusTraversal.fieldId($0.element) == id }) {
+                guard !field.element.style.disabled, let target = field.input.responder, window.makeFirstResponder(target) else { return false }
+                if selectAll { (target as? NSText)?.selectAll(nil) }
+                return true
+            }
+        }
+        guard send([.int(16), .string(id), .int(selectAll ? 1 : 0)]) else { return false }
         return window.makeFirstResponder(self)
     }
 
