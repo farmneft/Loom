@@ -6,6 +6,7 @@ name: Mac app
 on:
   push:
     branches: ['ci-mac-app*']
+    paths-ignore: ['.github/workflows/mac-app-clean.yml']
   workflow_dispatch:
     inputs:
       loom:
