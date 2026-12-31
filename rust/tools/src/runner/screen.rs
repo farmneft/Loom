@@ -206,6 +206,8 @@ pub(super) struct Screen<'a> {
     record_calls: bool,
     record_app_actions: bool,
     pub(super) skipped_actions: Vec<String>,
+    /// The async functions and sources that were asked with no mock, so the page got nothing.
+    pub(super) unanswered: Vec<String>,
     pub(super) emitted_events: Vec<(String, Vec<Value>)>,
     scenario: &'a Scenario,
     mocks: &'a Mocks<'a>,
@@ -227,6 +229,13 @@ pub(super) struct Screen<'a> {
 
 /// Called at the points where a window would redraw: once the page is open and after every mocked reply.
 pub(super) type Observer = Rc<dyn Fn(&mut Screen<'_>) -> Result<(), String>>;
+
+/// Notes a function that had no answer. Time and motion are the runner's own.
+fn unanswered(names: &mut Vec<String>, name: &str) {
+    if !name.starts_with("time.") && !name.starts_with("motion.") && !names.iter().any(|known| known == name) {
+        names.push(name.to_owned());
+    }
+}
 
 impl Screen<'_> {
     pub fn run<T>(
@@ -438,6 +447,7 @@ impl Screen<'_> {
                     || scenario.actions.iter().any(|a| a.contains("expectCall")),
                 record_app_actions: surface.record_app_actions,
                 skipped_actions: vec![],
+                unanswered: vec![],
                 emitted_events: vec![],
                 scenario,
                 mocks: &mocks,
@@ -478,6 +488,15 @@ impl Screen<'_> {
                 screen.collect()?;
                 screen.events.clear();
                 screen.emitted_events.clear();
+            }
+            for source in doc.sources.iter() {
+                let slot = doc.state.get(source.slot as usize);
+                if !slot.is_some_and(|slot| scenario.state.contains_key(&*slot.name))
+                    && let Some(name) = doc.functions.get(source.function as usize)
+                    && !scenario.libraries.contains_key(&**name)
+                {
+                    unanswered(&mut screen.unanswered, name);
+                }
             }
             if simulate_mocks {
                 mocks.start()
@@ -970,6 +989,9 @@ impl Screen<'_> {
                 }
             } else if let Some(table) = script.and_then(|v| v.field("byArgument").as_record()) {
                 script = table.get(&args.first().map(Value::text).unwrap_or_default());
+            }
+            if target.is_some() && script.is_none() && name != "theme.components" {
+                unanswered(&mut self.unanswered, name);
             }
             match target {
                 Some(Target::Source(slot, generation)) => {

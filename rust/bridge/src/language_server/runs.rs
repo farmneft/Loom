@@ -465,4 +465,54 @@ mod tests {
         assert!(held, "{report}");
         assert!(!shows(screen, "1 234,56", None).0);
     }
+
+    #[test]
+    fn a_function_with_no_answer_is_named_and_an_action_is_only_recorded() {
+        let folder = super::super::support::Folder::new();
+        std::fs::write(
+            folder.join("card.loom"),
+            "import shop\nstate items = [] from shop.items()\nstate deals = [] from shop.deals()\nVStack {\n    Text(shop.price(\"7\")).id(\"price\")\n    Button(\"Buy\") { shop.buy(\"tea\") }.id(\"buy\")\n    Button(\"Load\") { await shop.fetch(\"a\") }.id(\"load\")\n    Button(\"Ask\") { await shop.ask(\"a\") }.id(\"ask\")\n}",
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("card.mock.json"),
+            r#"{"libraries":{"shop.deals":[],"shop.ask":true,"shop.price":"$1"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"a purchase\" {\n    tap(\"buy\")\n    tap(\"load\")\n    tap(\"load\")\n    tap(\"ask\")\n    expectCall(\"shop.buy\", args: [\"tea\"], count: 1)\n}\ntest \"a failure\" {\n    expect(element(\"price\").text == \"other\")\n}\n",
+        )
+        .unwrap();
+        let libraries = loom_compiler::json::parse(
+            r#"[{"name":"shop","functions":[{"name":"shop.price","parameters":["item"]},{"name":"shop.buy","parameters":["item"],"kind":"action"},{"name":"shop.fetch","parameters":["id"],"kind":"async"},{"name":"shop.ask","parameters":["id"],"kind":"async"},{"name":"shop.items","parameters":[],"kind":"source"},{"name":"shop.deals","parameters":[],"kind":"source"}]}]"#,
+        )
+        .unwrap();
+        crate::page::host::tests::OTHER_ASKS.lock().unwrap().clear();
+        let mut request = loom_compiler::Record::empty();
+        request.set("operation", Value::string("test"));
+        request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+        request.set("libraries", libraries);
+        request.set("host", Value::Int(speaking_host() as i64));
+        let mut input = String::new();
+        loom_compiler::json::write_value(&Value::Record(request), &mut input);
+        let answer = crate::language_server::request(0, input.as_bytes());
+        let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+        let text = String::from_utf8_lossy(&answer[1..]).into_owned();
+        let report = loom_compiler::json::parse(&text).unwrap();
+        assert_eq!(report.field("passed"), &Value::Int(1), "{text}");
+        assert_eq!(report.field("failed"), &Value::Int(1), "{text}");
+        let notes = Value::list(vec![
+            Value::string("no answer given for `shop.items`"),
+            Value::string("no answer given for `shop.fetch`"),
+        ]);
+        let tests = report.field("tests").as_list().unwrap();
+        assert_eq!(tests[0].field("notes"), &notes, "{text}");
+        assert_eq!(
+            tests[1].field("notes"),
+            &Value::list(vec![Value::string("no answer given for `shop.items`")]),
+            "{text}"
+        );
+        assert!(crate::page::host::tests::OTHER_ASKS.lock().unwrap().is_empty());
+    }
 }

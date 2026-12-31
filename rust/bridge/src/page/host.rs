@@ -1107,6 +1107,8 @@ pub(crate) mod tests {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicUsize = AtomicUsize::new(0);
     /// The threads that host 21 was asked on for `shop.price`, a function it wrote itself.
+    /// What else host 21 was asked to run.
+    pub(crate) static OTHER_ASKS: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
     pub(crate) static PRICED_ON: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
 
     pub(crate) extern "C" fn native(host: u64, kind: u32, request: u64, length: usize) {
@@ -1165,6 +1167,9 @@ pub(crate) mod tests {
             return;
         }
         if kind == FUNCTION && host == 21 {
+            if !question.windows(10).any(|at| at == b"shop.price") {
+                OTHER_ASKS.lock().unwrap().push(question.to_vec());
+            }
             if question.windows(10).any(|at| at == b"shop.price") {
                 PRICED_ON.lock().unwrap().push(std::thread::current().id());
                 w.byte(5).unwrap();
