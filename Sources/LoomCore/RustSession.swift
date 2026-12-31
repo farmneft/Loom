@@ -105,12 +105,18 @@ public class LoomRule {
 public final class LoomFunctionHost: LoomRule {
     private let registry: LoomLibraries
 
-    public init(libraries: LoomLibraries) {
+    /// The runner takes its text sizes from `text`; without one it measures with letters of its own.
+    public init(libraries: LoomLibraries, text: TextMeasurer? = nil) {
         registry = libraries
+        measurer = text
         let blank = Document(title: "", state: [], linked: [], actions: [], nodes: [Node(kind: .spacer)], root: 0,
                              functions: [], handlers: [], sources: [], meta: [:], vectors: [])
         super.init(blank, blank, nil, [:], nil, .app, nil)
+        pageSession?.text = text
     }
+
+    private var measurer: TextMeasurer?
+    public var measures: Bool { measurer != nil }
 
     /// What a `test` request names as its `host`; nil if the page did not open.
     public var id: UInt64? { pageSession?.handle?.id }

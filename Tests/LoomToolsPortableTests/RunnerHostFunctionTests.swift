@@ -2,6 +2,7 @@ import Foundation
 import LoomCompiler
 @_spi(LoomTools) import LoomCore
 @testable import LoomTools
+import LoomUI
 import XCTest
 
 final class RunnerHostFunctionTests: XCTestCase {
@@ -58,7 +59,7 @@ final class RunnerHostFunctionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         try "VStack { Text(\"Wide letters: WWWW\").id(\"title\") }".write(to: folder.appendingPathComponent("card.loom"), atomically: true, encoding: .utf8)
         let test = folder.appendingPathComponent("card.test.loom")
-        try "test \"the letters are not the runner's own\" {\n    expect(element(\"title\").frame.width != 126)\n}\n".write(to: test, atomically: true, encoding: .utf8)
+        try "test \"the letters are not the runner's own\" {\n    expect(element(\"title\").frame.width > 0 && element(\"title\").frame.width != 126 && element(\"title\").frame.height > 0)\n}\n".write(to: test, atomically: true, encoding: .utf8)
 
         var request: [String: Any] = ["path": test.path]
         func passed() throws -> Int? {
@@ -66,9 +67,14 @@ final class RunnerHostFunctionTests: XCTestCase {
             return (report as? [String: Any])?["passed"] as? Int
         }
         XCTAssertEqual(try passed(), 0, "without a host a letter is 7 points wide")
-        let host = LoomFunctionHost(libraries: LoomLibraries([]))
+        let silent = LoomFunctionHost(libraries: LoomLibraries([]))
+        request["host"] = Int(try XCTUnwrap(silent.id))
+        request["measures"] = silent.measures
+        XCTAssertEqual(try passed(), 0, "a host without a text system leaves the runner its letters")
+        let host = LoomFunctionHost(libraries: LoomLibraries([]), text: TextSystem(theme: .light))
         request["host"] = Int(try XCTUnwrap(host.id))
+        request["measures"] = host.measures
         XCTAssertEqual(try passed(), 1)
-        withExtendedLifetime(host) {}
+        withExtendedLifetime((silent, host)) {}
     }
 }

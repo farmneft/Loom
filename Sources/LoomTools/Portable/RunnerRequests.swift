@@ -35,6 +35,7 @@ public extension LoomDeveloperTools {
         if let root, let themes = profile.tooling.themeDirectory { request["themes"] = root.appendingPathComponent(themes).path }
         let host = LoomFunctionHost(libraries: registry)
         request["host"] = host.id.map { Int($0) }
+        request["measures"] = host.measures
         return try withExtendedLifetime(host) { try LoomToolRequest.run(operation, request) }
     }
 }

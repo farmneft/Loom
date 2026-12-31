@@ -183,7 +183,10 @@ fn running(request: &Value, questions: &Sender<Question>) -> Result<Environment,
     env.source = request.string("source").map(str::to_owned);
     let host = request.integer("host").and_then(|page| u64::try_from(page).ok());
     env.functions = host.map(|page| functions(questions, page));
-    if let Some(page) = host {
+    // A host without a text system answers no text question, and every size would be zero.
+    if let Some(page) = host
+        && matches!(request.field("measures"), Value::Bool(true))
+    {
         env.fonts = Fonts::Host(measurer);
     }
     MEASURING.set(host.map(|page| (questions.clone(), page)));
@@ -346,6 +349,7 @@ mod tests {
             request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
             if let Some(host) = host {
                 request.set("host", Value::Int(host as i64));
+                request.set("measures", Value::Bool(true));
             }
             let mut input = String::new();
             loom_compiler::json::write_value(&Value::Record(request), &mut input);
