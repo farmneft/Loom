@@ -39,9 +39,10 @@ extension Screen {
     private func shieldsDrops(at p: CGPoint, contents: LoomDropContents) -> Bool {
         guard runtime.dropTargets, document.uses(.aboveNatives) else { return false }
         var plan = LoomDropShieldPlan()
+        let isRaised = hostRaises
         func gather(_ e: Element) {
             if painter.look(e).hidden { return }
-            if e.style.aboveNatives, LoomDropShieldPlan.covers(e, isShown: hostRaises(e)) { plan.cover(window(e).bounds(CGRect(origin: .zero, size: e.frame.size)), kinds: e.style.dropKinds) }
+            if e.style.aboveNatives, LoomDropShieldPlan.covers(e, isShown: isRaised(e)) { plan.cover(window(e).bounds(CGRect(origin: .zero, size: e.frame.size)), kinds: e.style.dropKinds) }
             for child in e.children where e.hostsChosenAlternative(child) { gather(child) }
         }
         gather(runtime.root)
