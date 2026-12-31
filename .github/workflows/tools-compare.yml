@@ -1,0 +1,67 @@
+name: Tools compare
+on:
+  push:
+    branches: ['ci-mac-tools-compare*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: App pages (public, sparse)
+        run: |
+          git clone -q --depth 1 --filter=blob:none --no-checkout -b loom https://github.com/TelegramMessenger/telegram-macos.git ../app
+          cd ../app
+          git sparse-checkout init --no-cone
+          printf '%s\n' '*.loom' '*.json' '*.strings' 'tools/loom/theme/*' > .git/info/sparse-checkout
+          git checkout -q loom
+          git log -1 --format='app %H'
+      - name: Profile and lists
+        run: |
+          mkdir -p "$RUNNER_TEMP/cmp" && tar xzf ci/tools-compare/profile.tgz -C "$RUNNER_TEMP/cmp"
+          (cd ../app && find . -name '*.test.loom' | sed 's#^\./##' | sort) > "$RUNNER_TEMP/cmp/app.list"
+          git ls-files '*.test.loom' | sort > "$RUNNER_TEMP/cmp/loom.list"
+          wc -l "$RUNNER_TEMP"/cmp/*.list
+          cp ci/tools-compare/CompareProbeTests.swift Tests/LoomUITests/
+      - run: bash Scripts/build-rust.sh
+      - run: cargo build --release --locked -p loom-tools --manifest-path rust/Cargo.toml
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - name: Rust runner
+        run: |
+          C="$RUNNER_TEMP/cmp"
+          python3 ci/tools-compare/run_rust.py rust/target/release/loom-tools "$PWD/../app" "$C/app.list" "$C/rust-app.tsv" "$C/prof" "$PWD/../app"
+          python3 ci/tools-compare/run_rust.py rust/target/release/loom-tools "$PWD" "$C/loom.list" "$C/rust-loom.tsv" "$C/prof" "$PWD/../app"
+      - name: Swift runner (restarts after a crash, skipping the file that crashed it)
+        run: |
+          C="$RUNNER_TEMP/cmp"
+          for name in app loom; do
+            root="$PWD/../app"; [ $name = loom ] && root="$PWD"
+            : > "$C/swift-$name.tsv"
+            for try in $(seq 1 15); do
+              if CMP_ROOT="$root" CMP_LIST="$C/$name.list" CMP_OUT="$C/swift-$name.tsv" CMP_PROF="$C/prof" \
+                  perl -e 'alarm 3600; exec @ARGV' swift test --skip-build --filter CompareProbeTests > "$C/swift-$name.log" 2>&1; then break; fi
+              echo "restart $name $try after: $(tail -1 "$C/swift-$name.tsv")"
+              grep -E "error:|Fatal" "$C/swift-$name.log" | tail -5
+            done
+            wc -l "$C/swift-$name.tsv"
+          done
+      - name: Differences
+        if: always()
+        run: python3 ci/tools-compare/diff.py "$RUNNER_TEMP/cmp"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tools-compare
+          path: |
+            ${{ runner.temp }}/cmp/*.tsv
+            ${{ runner.temp }}/cmp/swift-*.log
