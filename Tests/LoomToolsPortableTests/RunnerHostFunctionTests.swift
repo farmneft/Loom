@@ -51,4 +51,24 @@ final class RunnerHostFunctionTests: XCTestCase {
         XCTAssertEqual(budget["kind"] as? String, "screen")
         XCTAssertNotNil(budget["regressions"] as? [String])
     }
+
+    func testTheRustRunnerTakesItsTextSizesFromTheHost() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-text-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "VStack { Text(\"Wide letters: WWWW\").id(\"title\") }".write(to: folder.appendingPathComponent("card.loom"), atomically: true, encoding: .utf8)
+        let test = folder.appendingPathComponent("card.test.loom")
+        try "test \"the letters are not the runner's own\" {\n    expect(element(\"title\").frame.width != 126)\n}\n".write(to: test, atomically: true, encoding: .utf8)
+
+        var request: [String: Any] = ["path": test.path]
+        func passed() throws -> Int? {
+            let report = try JSONSerialization.jsonObject(with: LoomToolRequest.run("test", request))
+            return (report as? [String: Any])?["passed"] as? Int
+        }
+        XCTAssertEqual(try passed(), 0, "without a host a letter is 7 points wide")
+        let host = LoomFunctionHost(libraries: LoomLibraries([]))
+        request["host"] = Int(try XCTUnwrap(host.id))
+        XCTAssertEqual(try passed(), 1)
+        withExtendedLifetime(host) {}
+    }
 }

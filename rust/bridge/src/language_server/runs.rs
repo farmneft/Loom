@@ -7,6 +7,8 @@ use loom_compiler::{
 use loom_tools::{
     check::Environment,
     protocol::{Fields, encode},
+    runner::{Fonts, LayoutHost},
+    scenario::Scenario,
 };
 use std::{
     path::Path,
@@ -96,6 +98,25 @@ fn function_request(name: &str, args: &[Value]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+thread_local! {
+    /// The page whose host measures the runner's text, and the way to the thread that may ask it.
+    static MEASURING: std::cell::RefCell<Option<(Sender<Question>, u64)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A text question of the runner's measurer, taken to the thread that made the request.
+extern "C" fn relay(page: u64, kind: u32, request: u64, _: usize) {
+    let Some(question) = crate::find::<Vec<u8>>(request).map(|bytes| bytes.to_vec()) else { return };
+    let reply = MEASURING.with_borrow(|held| ask(&held.as_ref()?.0, page, kind, question));
+    if let Some(reply) = reply {
+        crate::page::host::answer(request, Some(&reply));
+    }
+}
+
+fn measurer(_: &Scenario) -> Box<dyn LayoutHost> {
+    let page = MEASURING.with_borrow(|held| held.as_ref().map_or(0, |held| held.1));
+    crate::page::measurer(crate::page::host::Asker::new(page, relay))
+}
+
 /// The pure functions of the host behind `page`.
 fn functions(questions: &Sender<Question>, page: u64) -> loom_tools::check::HostFunctions {
     let questions = std::sync::Mutex::new(questions.clone());
@@ -160,10 +181,12 @@ pub(super) fn call(
 fn running(request: &Value, questions: &Sender<Question>) -> Result<Environment, String> {
     let mut env = environment(request)?;
     env.source = request.string("source").map(str::to_owned);
-    env.functions = request
-        .integer("host")
-        .and_then(|page| u64::try_from(page).ok())
-        .map(|page| functions(questions, page));
+    let host = request.integer("host").and_then(|page| u64::try_from(page).ok());
+    env.functions = host.map(|page| functions(questions, page));
+    if let Some(page) = host {
+        env.fonts = Fonts::Host(measurer);
+    }
+    MEASURING.set(host.map(|page| (questions.clone(), page)));
     Ok(env)
 }
 
@@ -274,6 +297,54 @@ mod tests {
             ("host", Value::Int(page as i64)),
         ]);
         assert!(!crate::page::host::tests::PRICED_ON.lock().unwrap().is_empty());
+    }
+
+    /// A page whose host measures every text as 123×20.
+    extern "C" fn wide(host: u64, kind: u32, request: u64, length: usize) {
+        if kind == crate::page::host::TEXT {
+            let mut answer = b"LPI1\x06\x02\0\0\0".to_vec();
+            for side in [123f64, 20.] {
+                answer.push(4);
+                answer.extend(side.to_le_bytes());
+            }
+            assert!(crate::page::host::answer(request, Some(&answer)));
+        } else {
+            crate::page::host::tests::native(host, kind, request, length);
+        }
+    }
+
+    #[test]
+    fn a_text_is_measured_by_the_host_of_the_page() {
+        let blank = crate::page::motion_tests::test_document(r#"Text("")"#);
+        let opening = crate::page::host::tests::opening();
+        let asker = crate::page::host::Asker::new(1, wide);
+        let page = crate::page::open_hosted(Some(&blank), 2, Some(&opening), asker).id;
+        assert_ne!(page, 0);
+
+        let folder = super::super::support::Folder::new();
+        std::fs::write(folder.join("card.loom"), "VStack { Text(\"hi\").id(\"title\") }").unwrap();
+        std::fs::write(
+            folder.join("card.test.loom"),
+            "test \"the width is the host's\" {\n    expect(element(\"title\").frame.width == 123)\n}\n",
+        )
+        .unwrap();
+        let passed = |host: Option<u64>| {
+            let mut request = loom_compiler::Record::empty();
+            request.set("operation", Value::string("test"));
+            request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
+            if let Some(host) = host {
+                request.set("host", Value::Int(host as i64));
+            }
+            let mut input = String::new();
+            loom_compiler::json::write_value(&Value::Record(request), &mut input);
+            let answer = crate::language_server::request(0, input.as_bytes());
+            let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(answer[0], 0, "{}", String::from_utf8_lossy(&answer[1..]));
+            let report = loom_compiler::json::parse(std::str::from_utf8(&answer[1..]).unwrap()).unwrap();
+            report.field("passed") == &Value::Int(1)
+        };
+        assert!(passed(Some(page)));
+        assert!(!passed(None));
     }
 
     #[test]
