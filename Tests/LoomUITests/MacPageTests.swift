@@ -934,6 +934,50 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testTimeOfAKeystrokeInALongRichField() throws {
+        let document = try LoomCompiler.compile("""
+            state note = ""
+            VStack {
+                for i in range(0, 40) key i { Text("row " + str(i)) }
+                TextField("Note", text: $note).rich(["entities": []]).id("note").frame(width: 400, height: 200)
+            }
+            """)
+        for direct in [false, true, false, true] {
+            var made: [HostField] = []
+            var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+                made.append(HostField(changed))
+                return made.last
+            })
+            context.platform.directPage = direct ? "rich" : "off"
+            let app = LoomApplicationPage(id: "rich", document: document, context: context, initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 420, height: 800), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(host is LoomMacPageView, direct)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.layoutSubtreeIfNeeded()
+            host.updateNow()
+            let control = try XCTUnwrap(made.first)
+            var text = String(repeating: "long text ", count: 600)
+            var times: [Double] = []
+            for _ in 0..<200 {
+                text += "a"
+                let start = CACurrentMediaTime()
+                control.changed(.record(["text": .string(text), "entities": .list([])]))
+                host.layoutSubtreeIfNeeded()
+                host.updateNow()
+                times.append(CACurrentMediaTime() - start)
+            }
+            XCTAssertEqual(app.value(of: "note"), .string(text))
+            XCTAssertEqual(made.count, 1)
+            XCTFail("KEYTIME direct=\(direct) median_us=\(Int(times.sorted()[100] * 1e6)) p90_us=\(Int(times.sorted()[180] * 1e6))")
+        }
+    }
+
+    @available(macOS 14.0, *)
     func testMacPageComposesOnlyInTheFocusedField() throws {
         let doc = try LoomCompiler.compile("""
             state first = ""
