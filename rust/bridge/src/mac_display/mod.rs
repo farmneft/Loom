@@ -2325,8 +2325,7 @@ impl Presenter {
                     } else {
                         node.resource = s.resources;
                         if (style.kind == 41 || item.kind == Kind::Rect as u8) && let Some(labels) = labels.as_deref_mut() {
-                            let bytes = crate::page::host::metal_shader(s.session, prop_value(135), &program.arguments)?;
-                            node.resource_instance = labels.keep(bytes)?;
+                            (node.resource_instance, node.look) = labels.shader(s.session, prop_value(135), program)?;
                         }
                         node.name = program.name.to_string();
                         node.operands.push(f64::from(program.seconds));
@@ -3111,11 +3110,13 @@ impl Presenter {
                         Kind::TokenField => steps::token_field(scene, &s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                         _ => steps::time_picker(&s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
                     };
-                    let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
-                    field.style.control(frame, kind as u8);
-                    field.style.args[5] = scale;
-                    field.look = self.looks.of(&s, cmd.element, cmd.instance);
-                    node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);
+                    if !labels.direct || kind != Kind::SearchField {
+                        let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
+                        field.style.control(frame, kind as u8);
+                        field.style.args[5] = scale;
+                        field.look = self.looks.of(&s, cmd.element, cmd.instance);
+                        node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);
+                    }
                     style.kind = 5;
                     style.rect(canvas);
                     style.args[0] = 1.;
@@ -3332,7 +3333,7 @@ impl Presenter {
                 {
                     (node.resource_instance, node.look) = resources.panel(s.session, cmd.instance)?;
                 } else {
-                    node.look = self.looks.of(&s, cmd.element, cmd.instance);
+                    node.look ^= self.looks.of(&s, cmd.element, cmd.instance);
                 }
             }
             let blend = match cmd.step {

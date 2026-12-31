@@ -64,7 +64,7 @@ A host that ships compiled documents separately from its app, such as a screen-u
 | `Loom2D` | Hands `Physics { }` its input; the bodies live in the Rust page ([physics.md](physics.md), [loom2d.md](loom2d.md)). |
 | `Loom3D`, `LoomGLTF`, `LoomModelPayload` | Hands `Scene3D { }` its input and models; the scene lives in the Rust page ([loom3d.md](loom3d.md), [loom3d-physics.md](loom3d-physics.md)). glTF import and the model payload ([3d-models.md](3d-models.md)). |
 | `LoomSpelling` | Checks words and suggests corrections with Hunspell dictionaries or through a `LoomSpellingService`, such as the spell checker of Windows in LoomDesktop; the dictionaries are read by the Rust crate `loom-spelling` |
-| `LoomAudio`, `LoomAudioPayload` | Sound effects, music, positional sound and the audio payload ([audio.md](audio.md)). The sound of a page is mixed in Rust; `LoomAudio` gives it the host's sounds and, on macOS, the sound card. |
+| `LoomAudio` | Sound effects, music and positional sound ([audio.md](audio.md)). The sound of a page is mixed and its payloads are read in Rust; `LoomAudio` gives it the host's sounds and, on macOS, the sound card. |
 | `LoomAssetCore`, `LoomCMSVerifierServer`, `LoomAssetClient`, `LoomAssetWire` | Parsing of plugin archives, metadata, stored values and signatures in a sandboxed helper process, the app-side client and the wire formats between them ([security.md](security.md)). |
 
 Nothing in `LoomCore` or `LoomUI` depends on the physics, 3D or audio modules; they register themselves with the runtime when a host installs them (for example `Loom2D.install()`).
@@ -77,7 +77,8 @@ Nothing in `LoomCore` or `LoomUI` depends on the physics, 3D or audio modules; t
 | Windows, modals, navigation, menus of the host | `LoomUI` |
 | How a control, text or glass is drawn | the renderer: `LoomUI` on the Mac, `LoomRenderer` on Linux and Windows, with as few rules of its own as possible |
 | A window, clipboard, input method, notification, file dialog, display | the platform package behind `PlatformServices` |
-| Start options, live reload, `--check`, `--shot` | `LoomDesktop` |
+| Start options, live reload, `--shot` | `LoomDesktop` |
+| `--check` | `loom-tools` |
 | Document tests | Rust `loomc test`. Build it on any platform with `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. |
 
 Before you write something for one platform, look for it in LoomUI and in the Mac's code. If it exists there, make it portable and split off only the step that differs.

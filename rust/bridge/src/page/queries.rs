@@ -320,6 +320,28 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if live.display_link {
+        match request {
+            [Input::Text("linkFrame"), Input::Int(revision), instance, from, to] => {
+                let snap = live.page.snapshot().ok()?;
+                if snap.revision != *revision as u64 { return None }
+                let instance = integer(*instance)?;
+                let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
+                let rows = super::interaction::measured_rows(&snap, &live.metrics, instance, spot.inner, &spot.text)?;
+                let part = rows.frame(integer(*from)?..integer(*to)?, false);
+                let mut w = Writer(Vec::new());
+                w.floats(&[part.x, part.y, part.width, part.height])?;
+                return Some(w.0);
+            }
+            [Input::Text("selectionCopy")] => {
+                let mut w = Writer(Vec::new());
+                w.string(live.selected_string()?)?;
+                return Some(w.0);
+            }
+            [Input::Text("selectionMenu")] => return live.selection_menu(),
+            _ => {}
+        }
+    }
     if let [Input::Text("editing"), args @ ..] = request {
         return super::interaction::editing(id, live, args, reason);
     }
@@ -1230,15 +1252,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("effectCount")] => {
             let snapshot = page.snapshot().ok()?;
             w.count(snapshot.effects.iter().filter(|effect| !loom_runtime::page::effects::draws(&effect.name)).count())?;
-        }
-        [Input::Text("drawingActivity")] => {
-            let s = page.snapshot().ok()?;
-            let active = s.session.instances().iter().enumerate().filter_map(|(i, item)| {
-                (s.layout.plays_keyframes(s.layout.element(i)?, s.seconds)
-                    && !loom_runtime::controls::field_capture::protected_ancestor(s.session, i))
-                    .then(|| super::swipes::without_argument((item.identity, item.node.0)))
-            });
-            super::swipes::write_keys(&mut w, active.collect())?;
         }
         [Input::Text("pressedBar")] => {
             if let Some(at) = page.pressed_scroll_bar() {

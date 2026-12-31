@@ -354,6 +354,16 @@ fn frame(media: u64, seconds: f64, edge: u32) -> Option<Pixmap> {
     Pixmap::from_rgba(width, height, bytes)
 }
 
+#[cfg(feature = "desktop")]
+fn derived_from_file(path: &str) -> Option<(still::DerivedImage, [f64; 2])> {
+    let media = loom_media_open_path(path.as_bytes().into());
+    let pixels = frame(media, 0., u32::MAX);
+    loom_media_close(media);
+    let pixels = pixels?;
+    let image = still::loom_image_derive(pixels.bytes().into(), pixels.width);
+    (image.id != 0).then_some((image, [pixels.width, pixels.height].map(f64::from)))
+}
+
 fn submit(job: Job) {
     if let Ok(mut state) = POOL.done.lock() {
         state.0 += 1;
@@ -902,6 +912,9 @@ fn apply(done: Vec<Done>) -> Vec<Arc<RenderImage>> {
                 Done::Larger(request, side, decoded) => {
                     let Some(media) = s.items.get_mut(request.id as usize).filter(|media| request.generation == s.generation && media.ticket == request.ticket) else { continue };
                     media.wanted = None;
+                    if media.owners == 0 {
+                        continue;
+                    }
                     if decoded.is_none() && media.retry.is_none() {
                         window::loom_host_wake(RETRY_FILE.as_secs_f64());
                     }
@@ -1840,6 +1853,31 @@ pub mod tests {
         reset();
         stage::reset();
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_late_enlargement_only_replaces_the_thumbnail_if_the_photo_is_open() {
+        let _guard = exclusive();
+        reset();
+        let photo = Photo::new("late-enlargement", 2400, 1800);
+        let id = photo.open();
+        wait_until(|| paint_wide(id, 100., 1.));
+        let small = Some((200, 150));
+        assert_eq!(kept(id), small);
+        assert!(paint_wide(id, 900., 1.) && is_reading(id));
+        hosted::loom_image_close(id);
+        wait_until(|| !is_reading(id));
+        assert!(cpu_bytes() <= CLOSED_PICTURES_BUDGET, "closed bytes: {}", cpu_bytes());
+        assert_eq!(kept(id), small);
+        assert_eq!(photo.open(), id);
+        assert!(paint_wide(id, 100., 1.) && !is_reading(id));
+        assert!(paint_wide(id, 900., 1.) && is_reading(id));
+        hosted::loom_image_close(id);
+        assert_eq!(photo.open(), id);
+        wait_until(|| !is_reading(id));
+        assert_eq!(kept(id), Some((2400, 1800)));
+        reset();
+        stage::reset();
     }
 
     #[test]

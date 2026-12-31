@@ -100,6 +100,36 @@ public class LoomRule {
     public func cancelScheduledActions() { pageSession?.cancelScheduledActions() }
 }
 
+/// A page with nothing on it, for the Rust runner in this process to ask about the pure functions
+/// written in Swift. The runner asks on the thread that made the request.
+public final class LoomFunctionHost: LoomRule {
+    private let registry: LoomLibraries
+
+    /// With the `environment` and `text` of a live page the runner takes its text sizes from them;
+    /// without them it measures with letters of its own.
+    public init(libraries: LoomLibraries, environment: LoomEnvironment? = nil, text: TextMeasurer? = nil) {
+        registry = libraries
+        measurer = text
+        let blank = Document(title: "", state: [], linked: [], actions: [], nodes: [Node(kind: .spacer)], root: 0,
+                             functions: [], handlers: [], sources: [], meta: [:], vectors: [])
+        super.init(blank, blank, environment, [:], nil, .app, nil)
+        pageSession?.text = text
+    }
+
+    private let measurer: TextMeasurer?
+    public var measures: Bool { measurer != nil }
+
+    /// What a `test` request names as its `host`; nil if the page did not open.
+    public var id: UInt64? { pageSession?.handle?.id }
+
+    // A function of text is answered as a page's binding of the same name answers it.
+    fileprivate override func answer(_ name: String, _ args: [Value]) -> Value? {
+        guard LoomTextMeasure.standardQueryNames.contains(name) else { return registry.callPure(name, args) }
+        guard LoomStandardLibrary.environmentQueries[name] == nil, let layout = environment as? LoomSpanTextLayout else { return nil }
+        return LoomTextMeasure.hostMeasurement(name, args, layout: layout)
+    }
+}
+
 public final class LoomTestPage: LoomRule {
     public let libraries: LoomLibraries?
     public let trust: LoomTrust
@@ -1188,7 +1218,6 @@ public final class LoomRustSession {
     private(set) var due = Double.infinity
     package private(set) var clock = 0.0
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
-    package var onAnimation: ((Double) -> Void)?
     package var windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)?
     package weak var scrollReplies: LoomScrollReplies?
     private var timers: LoomActionTimers?
@@ -1812,7 +1841,6 @@ public final class LoomRustSession {
         if command.first != .string("send"), activated || !changed.isEmpty && command.dropFirst().first?.asList?.first?.asInt.map({ $0 == 0 || $0 == 1 }) == true { runtime?.countUserAction() }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         let pageID = actions.isEmpty ? nil : handle?.id
-        if ms > 0 { onAnimation?(Double(ms) / 1000) }
         schedule(deadline)
         runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)
         if activated, command.first != .string("send") { owner?.actionStarts() }

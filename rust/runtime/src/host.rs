@@ -88,6 +88,15 @@ pub type TextQueries = fn(&TextQuery<'_>) -> Option<TextFacts>;
 pub type DrawsSymbol = fn(name: &str, is_dark: bool) -> bool;
 pub type TextStyles = std::collections::BTreeMap<String, (f64, String)>;
 
+#[derive(Clone)]
+pub enum NamedPicture {
+    Waiting,
+    File { path: std::path::PathBuf, scale: f64 },
+    Vector(std::rc::Rc<[u8]>),
+}
+
+pub type PictureSource = std::rc::Rc<dyn Fn(&str) -> Option<NamedPicture>>;
+
 pub trait PureHost: Sync {
     fn image_size(&self, _name: &str) -> Option<[f64; 2]> {
         None
@@ -111,6 +120,11 @@ pub trait PureHost: Sync {
     }
 
     fn reply(&self, name: &str, values: Values<'_>, args: &[Value]) -> Result<Option<Input<'_>>>;
+
+    /// A reply made on the spot, as the packet a page's host answers with. It comes before `reply`.
+    fn packet(&self, _name: &str, _values: Values<'_>, _args: &[Value]) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
 }
 
 pub trait SourceHost: Sync {
@@ -718,6 +732,14 @@ impl<'a> Hosts<'a> {
                     .as_ref()
                     .is_none_or(|env| env.library_host.is_none())
             {
+                // A function the runtime cannot answer alone may still be answered by the host on the spot.
+                if matches!(result, Err(Error::Unsupported(_)))
+                    && let Some(host) = self.environment.as_deref().and_then(|env| env.pure)
+                    && let Some(packet) = host.packet(name, Values { constants: &doc.constants, arena }, args)?
+                {
+                    return crate::session::packet::page(&packet, |input| input.value(&doc.constants, arena))
+                        .ok_or(Error::InvalidReference)?;
+                }
                 return result;
             }
             missing = result.err().unwrap_or(missing);
@@ -733,6 +755,12 @@ impl<'a> Hosts<'a> {
             if arguments_match(&doc.constants, arena, reply.arguments, args)? {
                 return reply.value.value(&doc.constants, arena);
             }
+        }
+        if let Some(host) = self.environment.as_deref().and_then(|env| env.pure)
+            && let Some(packet) = host.packet(name, Values { constants: &doc.constants, arena }, args)?
+        {
+            return crate::session::packet::page(&packet, |input| input.value(&doc.constants, arena))
+                .ok_or(Error::InvalidReference)?;
         }
         if let Some(host) = self.environment.as_deref().and_then(|env| env.pure)
             && let Some(input) = host.reply(

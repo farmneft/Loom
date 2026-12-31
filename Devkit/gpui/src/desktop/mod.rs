@@ -1,6 +1,8 @@
 mod access;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod address;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod answer;
 #[cfg(target_os = "linux")]
 mod activation;
 #[cfg(target_os = "linux")]
@@ -8,6 +10,8 @@ mod awake;
 mod audio;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod camera;
+#[cfg(target_os = "linux")]
+mod capture_devices;
 #[cfg(target_os = "windows")]
 mod appearance;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -50,6 +54,8 @@ mod files;
 mod icon_theme;
 #[cfg(all(test, target_os = "linux"))]
 mod test_folder;
+#[cfg(target_os = "linux")]
+mod entries;
 #[cfg(target_os = "linux")]
 mod fprint;
 mod glass;
@@ -111,7 +117,7 @@ mod player;
 mod programs;
 #[cfg(target_os = "linux")]
 mod portal;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod power;
 #[cfg(target_os = "linux")]
 mod previewer;

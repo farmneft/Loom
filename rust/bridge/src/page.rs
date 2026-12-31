@@ -66,7 +66,7 @@ use input::{integer, list, number, packet, text};
 use loom_runtime::{
     access::{AccessHost, TextLink},
     controls::field_style::FieldHost,
-    display::{Exits, Grid},
+    display::{Exits, Grid, SceneShader},
     hashing::Map,
     host::{Kind, NamedBinding},
     identity::InstanceId,
@@ -1910,8 +1910,15 @@ impl ControlResources<'_> {
     }
 
     pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
+        self.keep_look(host::panel(session, instance)?)
+    }
+
+    pub(crate) fn shader(&mut self, session: &Session<'_>, spec: Value, shader: &SceneShader) -> Option<(u32, u64)> {
+        self.keep_look(host::metal_shader(session, spec, shader)?)
+    }
+
+    fn keep_look(&mut self, bytes: Vec<u8>) -> Option<(u32, u64)> {
         use std::hash::{Hash, Hasher};
-        let bytes = host::panel(session, instance)?;
         let mut key = loom_runtime::hashing::WordHasher::default();
         bytes.hash(&mut key);
         Some((self.keep(bytes)?, key.finish()))
@@ -2621,6 +2628,27 @@ pub fn with_page_snapshot<T>(
     let live = guard.as_ref()?;
     let _fonts = live.library.lend_fonts();
     Some(work(live.page.snapshot().ok()?))
+}
+
+/// The text measurer of a page's host, for a runner of the same document.
+#[cfg(feature = "page-tests")]
+pub(crate) fn measurer(asker: host::Asker) -> Box<dyn loom_tools::runner::LayoutHost> {
+    Box::new(Measurements { hosted: Some(Hosted::new(asker, false)), ..Measurements::default() })
+}
+
+/// The translations, formats and locale of a page's host, put over the runner's own environment.
+#[cfg(feature = "page-tests")]
+pub(crate) fn system(asker: host::Asker) -> loom_tools::check::System {
+    let library = std::sync::Arc::new(library::Library::hosted(asker, true));
+    std::sync::Arc::new(move |environment| library.onto(environment))
+}
+
+/// The host callback of an open page, to put the runner's questions to it.
+#[cfg(feature = "page-tests")]
+pub(crate) fn asker(id: u64) -> Option<host::Asker> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    Some(guard.as_ref()?.metrics.hosted.as_ref()?.asker)
 }
 
 pub fn with_detached_page<T>(

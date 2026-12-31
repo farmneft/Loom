@@ -1,4 +1,6 @@
 use safer_ffi::prelude::*;
+#[cfg(target_os = "linux")]
+use std::sync::Condvar;
 use std::{
     collections::BTreeSet,
     sync::{Mutex, MutexGuard, PoisonError},
@@ -17,6 +19,8 @@ mod remote;
 #[cfg(target_os = "windows")]
 mod screen_share;
 #[cfg(target_os = "linux")]
+mod screen_share_x11;
+#[cfg(target_os = "linux")]
 mod v4l;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -33,6 +37,18 @@ pub struct LoomCameraFrame {
     time: i64,
 }
 
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomScreenShare {
+    window: u64,
+    device: u32,
+    width: u32,
+    height: u32,
+    frames_per_second: f64,
+    cursor: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Camera {
     id: u32,
@@ -44,6 +60,11 @@ struct Camera {
     epoch: Instant,
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn cameras(root: &std::path::Path) -> Vec<(String, String)> {
+    nodes::list(root).into_iter().map(|(_, device, name)| (device, name)).collect()
+}
+
 const ACCESS: u32 = 1;
 const REMOVED: u32 = 2;
 const FAILED: u32 = 3;
@@ -51,6 +72,8 @@ const WAIT: Duration = Duration::from_millis(100);
 const STALL: Duration = Duration::from_secs(5);
 
 static WANTED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+#[cfg(target_os = "linux")]
+static STOPPED: Condvar = Condvar::new();
 
 fn wanted() -> MutexGuard<'static, BTreeSet<u32>> {
     WANTED.lock().unwrap_or_else(PoisonError::into_inner)
@@ -72,6 +95,12 @@ impl Camera {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn wait_until(&self, next: Instant) {
+        let left = next.saturating_duration_since(Instant::now());
+        drop(STOPPED.wait_timeout_while(wanted(), left, |wanted| wanted.contains(&self.id)));
+    }
+
     fn end(&self, failure: u32) {
         if wanted().remove(&self.id) && failure != 0 {
             (self.finish)(self.id, failure);
@@ -82,6 +111,27 @@ impl Camera {
 #[ffi_export]
 pub fn loom_camera_stop(id: u32) {
     wanted().remove(&id);
+    #[cfg(target_os = "linux")]
+    STOPPED.notify_all();
+}
+
+#[ffi_export]
+pub fn loom_screen_share_start(
+    id: u32,
+    share: LoomScreenShare,
+    frame: extern "C" fn(u32, LoomCameraFrame, c_slice::Raw<u8>),
+    finish: extern "C" fn(u32, u32),
+) -> bool {
+    let stream = Camera {
+        id,
+        #[cfg(target_os = "linux")]
+        node: 0,
+        frame,
+        finish,
+        #[cfg(target_os = "linux")]
+        epoch: Instant::now(),
+    };
+    stream.start(move || share.run(stream))
 }
 
 #[cfg(test)]

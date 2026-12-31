@@ -1107,6 +1107,31 @@ fn strip_pixels(strip: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
 }
 
 impl Item {
+    fn fade_mask<'a>(&self, clip: Bounds<Pixels>, stops: &'a [Stop], window: &Window) -> Option<(Bounds<Pixels>, &'a [Stop])> {
+        let Shape::Quad(bounds, radii, Fill::Gradient { angle: 90., start, len }, edges, _) = &self.shape else { return None };
+        if *radii != Corners::default() || *edges != Edges::default() || window.effect_opacity() != 1.
+            || !(2..=32).contains(len) || clip.left() != bounds.left() || clip.right() != bounds.right() { return None; }
+        let scale = window.scale_factor();
+        if !layer::is_on_grid(bounds, scale) || !layer::is_on_grid(&clip, scale) { return None; }
+        let stops = &stops[*start as usize..][..usize::from(*len)];
+        let width = f32::from(bounds.size.width) * scale;
+        if stops[0].0 != 0. || stops.last()?.0 != 1. || stops.windows(2).any(|pair| {
+            let at = pair[0].0 * width;
+            pair[0].0 > pair[1].0 || (at.round() - at).abs() > GPUI_TOLERANCE || (pair[0].1.a == 0. && pair[1].1.a == 0.)
+        }) { return None; }
+        Some((*bounds, stops))
+    }
+
+    fn round_mask(&self, by: Point<Pixels>, clip: Bounds<Pixels>, window: &Window) -> Option<(Bounds<Pixels>, Pixels)> {
+        let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = &self.shape else { return None };
+        if self.curve != CornerCurve::Circular || color.a != 1. || *edges != Edges::default()
+            || *radii != Corners::all(radii.top_left) || window.effect_opacity() != 1. { return None; }
+        let bounds = *bounds + by;
+        let scale = window.scale_factor();
+        if bounds != clip && (!clip.is_contained_within(&bounds) || !layer::is_on_grid(&clip, scale)) { return None; }
+        layer::is_on_grid(&bounds, scale).then(|| (bounds, radii.clamp_radii_for_quad_size(bounds.size).top_left))
+    }
+
     fn drawings(&self) -> usize {
         if let Shape::Row(row, _) = &self.shape { row.len() } else { 1 }
     }
@@ -1297,8 +1322,16 @@ impl Scene {
         while i < range.end {
             let end = clip_run_end(items, i);
             let clip = items[i].clip;
-            let run = &items[i..end];
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                let (run, round, fade) = match &items[i..end] {
+                    [body @ .., Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. }, quad,
+                        Item { shape: Shape::Group(Group::Mask, masked), .. }] if *kept == clip && *masked == clip
+                            && let Some(round) = quad.round_mask(Point::default(), clip, window) => (body, Some(round), None),
+                    [body @ .., Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. }, quad,
+                        Item { shape: Shape::Group(Group::Mask, masked), .. }] if *kept == clip && *masked == clip
+                            && let Some(fade) = quad.fade_mask(clip, stops, window) => (body, None, Some(fade)),
+                    run => (run, None, None),
+                };
                 for (at, item) in (i..).zip(run).filter(|(_, item)| !item.is_outside()) {
                     painted += item.drawings();
                     let turned = turning.next_if(|cycling| cycling.item == at).map(|cycling| cycling.color(self.colors(), self.time));
@@ -1321,6 +1354,14 @@ impl Scene {
                         Some(hidden) => hidden::around(clip, hidden).for_each(|bounds| window.with_content_mask(Some(ContentMask { bounds }), &mut paint)),
                         None => paint(window),
                     }
+                }
+                if let Some((bounds, radius)) = round {
+                    group::round(clip, bounds, radius, window);
+                    painted += 1;
+                }
+                if let Some((bounds, stops)) = fade {
+                    group::fade(clip, bounds, stops, window);
+                    painted += 1;
                 }
             });
             i = end;
@@ -1569,7 +1610,6 @@ pub fn loom_gradient_stop(at: f32, color: u32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_blend(mode: u32, linear: bool) {
     stage(|s| s.blend = Blend::new(mode, linear));
 }
@@ -1634,7 +1674,6 @@ pub fn loom_group_end(kind: u32, opacity: f32) -> bool {
     })
 }
 
-#[ffi_export]
 pub fn loom_specks(specks: c_slice::Ref<'_, LoomSpeck>) {
     stage(|s| {
         let Some(clip) = s.visible_clip(None) else { return };
@@ -1768,13 +1807,11 @@ pub fn loom_path_dash(length: f32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_trace(verbs: c_slice::Ref<'_, u8>, points: c_slice::Ref<'_, f32>, place: LoomPathPlace) {
     stage(|s| s.trace(&verbs, &points, place));
 }
 
 #[cfg(feature = "desktop")]
-#[ffi_export]
 pub fn loom_path_cut(
     verbs: c_slice::Ref<'_, u8>, points: c_slice::Ref<'_, f32>, dash: c_slice::Ref<'_, f64>,
     verb: usize, count: usize, point: usize, start: f64, end: f64, phase: f64, scale: f64, place: LoomPathPlace,
@@ -2098,7 +2135,6 @@ pub fn loom_path_stroke(color: u32, width: f32, cap: u32, join: u32) {
     });
 }
 
-#[ffi_export]
 pub fn loom_path_name(name: u64) {
     stage(|s| s.name = Some(name));
 }
@@ -2108,7 +2144,6 @@ fn path_kept() -> u64 {
     stage(|s| s.kept)
 }
 
-#[ffi_export]
 pub fn loom_path_again(kept: u64, color: u32) -> bool {
     stage(|s| {
         let Some(clip) = s.visible_clip(None) else {
