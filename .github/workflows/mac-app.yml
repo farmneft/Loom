@@ -263,6 +263,27 @@ jobs:
         run: |
           sed -i '' 's/^channel = .*/channel = "1.100.0"/' rust/rust-toolchain.toml
           rustup toolchain install 1.100.0 --profile minimal
+      # Rust alone takes half an hour here. The key names every source exactly: cargo looks at dates,
+      # and ours come from the content, so a cache of other sources could pass for fresh.
+      - name: Rust cache key
+        id: rust
+        env:
+          LOOM_INPUT: ${{ inputs.loom }}
+        run: |
+          text="$(printf '%s' "$LOOM_INPUT" | tr ';' '\n')"
+          [ -n "$text" ] || text="$(cat .github/mac-app/loom.txt)"
+          shas="$(echo "$text" | while read -r label repo ref; do
+            case "$label" in ''|\#*) continue;; esac
+            case "$repo" in pinned) echo pinned; continue;; esac
+            sha="$(git ls-remote "https://github.com/$repo.git" "$ref" | head -1 | cut -f1)"
+            echo "${sha:-$ref}"
+          done | shasum | cut -c1-16)"
+          echo "key=rust-1.100.0-${APP_REF:0:12}-$shas" >> "$GITHUB_OUTPUT"
+      - id: rustcache
+        uses: actions/cache/restore@v4
+        with:
+          path: rust/target
+          key: ${{ steps.rust.outputs.key }}
       - name: Build and run
         env:
           LOOM_INPUT: ${{ inputs.loom }}
@@ -273,6 +294,11 @@ jobs:
           name: shots
           path: /Users/runner/shots
           if-no-files-found: ignore
+      - if: always() && steps.rust.outputs.key != '' && steps.rustcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: rust/target
+          key: ${{ steps.rust.outputs.key }}
       - name: Trim DerivedData
         if: always()
         run: |

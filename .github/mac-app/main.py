@@ -113,6 +113,13 @@ def build(label):
 def main():
     if (ROOT / "scripts/prepare-share-loom.sh").exists():
         sh("bash", "scripts/prepare-share-loom.sh")
+    # loom-screens and TelegramUpdateDelta are command-line tools: Xcode makes TelegramRust a dynamic
+    # framework for them and then has both copy it to one place ("Multiple commands produce").
+    package = ROOT / "packages/TelegramRust/Package.swift"
+    text = package.read_text()
+    static = text.replace('.library(name: "TelegramRust", targets', '.library(name: "TelegramRust", type: .static, targets')
+    assert static != text
+    package.write_text(static)
     pinned = out("git", "-C", "packages/Loom", "rev-parse", "HEAD").strip()
     failed = False
     for entry in revisions():
