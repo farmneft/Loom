@@ -66,9 +66,11 @@ mod matching;
 #[cfg(feature = "language-server")]
 use loom_tools::find as matching;
 
-#[cfg(all(test, feature = "language-server"))]
+#[cfg(all(test, feature = "page-tests"))]
 #[path = "../../tools/tests/support/mod.rs"]
 mod support;
+#[cfg(feature = "page-tests")]
+mod runs;
 
 fn table(
     request: &loom_compiler::Value,
@@ -252,6 +254,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         if request.string("operation") == Some("matches") {
                             return Some(matches(&request));
                         }
+                        #[cfg(feature = "page-tests")]
+                        if let Some(result) = runs::call(&request) {
+                            return Some(result);
+                        }
                         #[cfg(feature = "language-server")]
                         return Some(hosted::call(&request, input));
                         #[cfg(not(feature = "language-server"))]
@@ -275,19 +281,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 
 #[cfg(feature = "language-server")]
 mod hosted {
-    use loom_compiler::{
-        Prelude, ThemeVocabulary, Value, command,
-        libraries::{Libraries, Library},
-    };
-    use loom_tools::{
-        check::Environment,
-        protocol::{Fields, encode, object},
-    };
+    use super::runs::{environment, field};
+    use loom_compiler::{ThemeVocabulary, Value, command};
+    use loom_tools::protocol::{Fields, encode, object};
     use std::path::Path;
-
-    fn field<'a>(request: &'a Value, key: &str) -> Result<&'a str, String> {
-        request.string(key).ok_or_else(|| format!("missing {key}"))
-    }
 
     fn words(request: &Value, key: &str) -> Result<Vec<String>, String> {
         request
@@ -301,40 +298,6 @@ mod hosted {
                     .ok_or_else(|| format!("invalid {key}"))
             })
             .collect()
-    }
-
-    fn environment(request: &Value) -> Result<Environment, String> {
-        let mut env = Environment::default();
-        if let Some(libraries) = request.field("libraries").as_list() {
-            env.libraries = Libraries::default();
-            for raw in libraries {
-                env.libraries.declare(Library::from_json(&encode(raw))?);
-            }
-        }
-        if let Some(modules) = request.field("modules").as_record() {
-            for (id, text) in modules.iter() {
-                env.modules.insert(
-                    id.to_string(),
-                    text.as_str().ok_or("invalid module")?.to_owned(),
-                );
-            }
-        }
-        if let Some(source) = request.string("prelude") {
-            env.prelude = Some(Prelude::parse(source).map_err(|e| e.to_string())?);
-        }
-        env.trust = match request.string("trust").unwrap_or("app") {
-            "app" => loom_compiler::Trust::App,
-            "user" => loom_compiler::Trust::User,
-            "untrusted" => loom_compiler::Trust::Untrusted,
-            _ => return Err("invalid trust".into()),
-        };
-        if request.contains("strings") {
-            env.strings.extend(super::table(request)?);
-        }
-        if let Some(directory) = request.string("themes") {
-            env.themes = loom_tools::theme_export::themes(Path::new(directory)).into();
-        }
-        Ok(env)
     }
 
     fn check_files(request: &Value, folder: &Path) -> Result<Vec<std::path::PathBuf>, String> {
@@ -358,14 +321,6 @@ mod hosted {
     pub(super) fn call(request: &Value, input: &[u8]) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
-            // The tests beside one screen or in a folder, for a program that hosts them.
-            "test" => {
-                let mut env = environment(request)?;
-                env.invoke = request.contains("invoke").then(|| request.field("invoke").clone());
-                let path = Path::new(field(request, "path")?);
-                loom_tools::runner::run(path, &env, request.string("filter"), request.string("scenario"))
-                    .map(|report| report.json())
-            }
             "graph" => {
                 let report = loom_tools::runner::graph::hosted(
                     field(request, "query")?,
@@ -549,33 +504,6 @@ mod hosted {
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].string("id"), Some("card@default"));
         assert_eq!(snapshots[0].string("scenario"), Some("default"));
-    }
-
-    #[test]
-    fn test_runs_a_hosted_folder_after_the_invoke_handler() {
-        let folder = super::support::Folder::new();
-        let file = folder.join("card.loom");
-        std::fs::write(&file, "state point = \"\"\non invoke(context) { point = context.point }\nText(point).id(\"point\")\n").unwrap();
-        std::fs::write(
-            folder.join("card.test.loom"),
-            "test \"the context arrives\" {\n    expect(element(\"point\").text == \"settings\")\n}\n",
-        )
-        .unwrap();
-        let run = |context: Option<Value>| {
-            let mut request = loom_compiler::Record::empty();
-            request.set("operation", Value::string("test"));
-            request.set("path", Value::string(folder.join("card.test.loom").to_str().unwrap()));
-            request.set("trust", Value::string("user"));
-            if let Some(context) = context {
-                request.set("invoke", context);
-            }
-            let request = Value::Record(request);
-            loom_compiler::json::parse(&call(&request, encode(&request).as_bytes()).unwrap()).unwrap()
-        };
-        let report = run(Some(object([("point", Value::string("settings"))])));
-        assert_eq!(report.field("failed"), &Value::Int(0));
-        assert_eq!(report.field("passed"), &Value::Int(1));
-        assert_eq!(run(None).field("failed"), &Value::Int(1));
     }
 
     #[test]
