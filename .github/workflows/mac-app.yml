@@ -272,11 +272,13 @@ jobs:
         run: |
           text="$(printf '%s' "$LOOM_INPUT" | tr ';' '\n')"
           [ -n "$text" ] || text="$(cat .github/mac-app/loom.txt)"
-          shas="$(echo "$text" | while read -r label repo ref; do
-            case "$label" in ''|\#*) continue;; esac
-            case "$repo" in pinned) echo pinned; continue;; esac
-            sha="$(git ls-remote "https://github.com/$repo.git" "$ref" | head -1 | cut -f1)"
-            echo "${sha:-$ref}"
+          # No "case" inside $( ): the Mac's bash 3.2 cannot parse it.
+          shas="$(echo "$text" | grep -v '^#' | while read -r label repo ref; do
+            if [ "$repo" = pinned ]; then echo pinned
+            elif [ -n "$label" ]; then
+              sha="$(git ls-remote "https://github.com/$repo.git" "$ref" | head -1 | cut -f1)"
+              echo "${sha:-$ref}"
+            fi
           done | shasum | cut -c1-16)"
           echo "key=rust-1.100.0-${APP_REF:0:12}-$shas" >> "$GITHUB_OUTPUT"
       - id: rustcache
