@@ -230,9 +230,12 @@ pub(super) struct Screen<'a> {
 /// Called at the points where a window would redraw: once the page is open and after every mocked reply.
 pub(super) type Observer = Rc<dyn Fn(&mut Screen<'_>) -> Result<(), String>>;
 
-/// Notes a function that had no answer. Time and motion are the runner's own.
+/// Notes a function that had no answer. The standard libraries are the runner's own to answer.
 fn unanswered(names: &mut Vec<String>, name: &str) {
-    if !name.starts_with("time.") && !name.starts_with("motion.") && !names.iter().any(|known| known == name) {
+    let standard = [FunctionKind::Source, FunctionKind::Async]
+        .into_iter()
+        .any(|kind| standard_libraries().function_of_kind(name, kind).is_some());
+    if !standard && !names.iter().any(|known| known == name) {
         names.push(name.to_owned());
     }
 }
@@ -990,7 +993,8 @@ impl Screen<'_> {
             } else if let Some(table) = script.and_then(|v| v.field("byArgument").as_record()) {
                 script = table.get(&args.first().map(Value::text).unwrap_or_default());
             }
-            if target.is_some() && script.is_none() && name != "theme.components" {
+            // A mock that holds nothing for these arguments is still a mock.
+            if target.is_some() && !self.scenario.libraries.contains_key(name) {
                 unanswered(&mut self.unanswered, name);
             }
             match target {
