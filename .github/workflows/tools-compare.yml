@@ -34,13 +34,16 @@ jobs:
           wc -l "$RUNNER_TEMP"/cmp/*.list
           cp ci/tools-compare/CompareProbeTests.swift Tests/LoomUITests/
       - run: bash Scripts/build-rust.sh
-      - run: cargo build --release --locked -p loom-tools --manifest-path rust/Cargo.toml
+      - run: cargo build --release --locked -p loom-tools -p loom-cli --manifest-path rust/Cargo.toml
       - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
       - name: Rust runner
         run: |
           C="$RUNNER_TEMP/cmp"
           python3 ci/tools-compare/run_rust.py rust/target/release/loom-tools "$PWD/../app" "$C/app.list" "$C/rust-app.tsv" "$C/prof" "$PWD/../app"
           python3 ci/tools-compare/run_rust.py rust/target/release/loom-tools "$PWD" "$C/loom.list" "$C/rust-loom.tsv" "$C/prof" "$PWD/../app"
+          # loomc: the same runner with fixed fonts, which is what a request from the app's process gets today
+          python3 ci/tools-compare/run_rust.py rust/target/release/loomc "$PWD/../app" "$C/app.list" "$C/fixed-app.tsv" "$C/prof" "$PWD/../app"
+          python3 ci/tools-compare/run_rust.py rust/target/release/loomc "$PWD" "$C/loom.list" "$C/fixed-loom.tsv" "$C/prof" "$PWD/../app"
       - name: Swift runner (restarts after a crash, skipping the file that crashed it)
         run: |
           C="$RUNNER_TEMP/cmp"
@@ -57,7 +60,9 @@ jobs:
           done
       - name: Differences
         if: always()
-        run: python3 ci/tools-compare/diff.py "$RUNNER_TEMP/cmp"
+        run: |
+          python3 ci/tools-compare/diff.py "$RUNNER_TEMP/cmp" rust
+          python3 ci/tools-compare/diff.py "$RUNNER_TEMP/cmp" fixed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
