@@ -1,2 +1,3 @@
 # label  app-commit|-  loom-repo|pinned  loom-ref|-  steps(swipe or a file in steps/)
-native - TelegramMessenger/Loom rust glass
+glass-before - TelegramMessenger/Loom 5bb41ee33303fd7da108b1a02b2c4005616a492a glass
+glass-after - TelegramMessenger/Loom 6f468c7432cb3f20fca203fca700da878fb76265 glass
