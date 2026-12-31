@@ -714,8 +714,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     package var tracksPointerDuringDrag = false { didSet { if tracksPointerDuringDrag != oldValue { updateTrackingAreas() } } }
     package var pointerTrackingRects: [CGRect]? { didSet { if pointerTrackingRects != oldValue { updateTrackingAreas() } } }
 
-    private var hostedFields: some Sequence<(element: Element, input: LoomNativeTextInput, rank: Int)> {
-        slots.mounts.values.lazy.compactMap { mount in (mount.element.renderObject as? LoomNativeTextInput).map { (mount.element, $0, mount.rank) } }
+    private var hostedFields: [(element: Element, input: LoomNativeTextInput, rank: Int)] {
+        slots.mounts.values.compactMap { mount in (mount.element.renderObject as? LoomNativeTextInput).map { (mount.element, $0, mount.rank) } }
     }
     private func hostedField(id: String) -> (element: Element, input: LoomNativeTextInput, rank: Int)? {
         hostedFields.first { LoomFocusTraversal.fieldId($0.element) == id }
