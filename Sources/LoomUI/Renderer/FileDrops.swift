@@ -110,7 +110,7 @@ extension Screen {
 #endif
 
     public func dragFiles(to p: CGPoint?) {
-        if p != nil { fillBoard() }
+        if p != nil, drops.contents.kinds != DropKinds.app { fillBoard() }
         let contents = drops.contents
         let shielded = p.map { shieldsDrops(at: $0, contents: contents) || dropChild(at: $0, contents: contents, raisedOnly: true) != nil } ?? false
 #if LOOM_PORTABLE
@@ -137,6 +137,14 @@ extension Screen {
         } else { drops.move(over: nil, in: runtime) }
         if p == nil { letGoOfFiles() }
         requestHostFrame(168)
+    }
+
+    @discardableResult
+    public func dragApp(_ token: String, to p: CGPoint?, lands: Bool) -> Bool {
+        drops.contents = LoomDropContents(kinds: DropKinds.app, text: token)
+        if lands, let p { return dropFiles(at: p) }
+        dragFiles(to: p)
+        return false
     }
 
     @discardableResult
