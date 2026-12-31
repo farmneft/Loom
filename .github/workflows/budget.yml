@@ -37,6 +37,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/b" && tar xzf ci/budget/profile.tgz -C "$RUNNER_TEMP/b"
           (cd ../app && find . -name '*.loom' -not -name '*.test.loom' -not -name '*.mock.loom' | sed 's#^\./##' | sort) > "$RUNNER_TEMP/b/app.list"
           wc -l "$RUNNER_TEMP/b/app.list"
+          # Only the probe is built in release: other tests use what a release build leaves out.
+          find Tests -name '*.swift' | while read -r f; do : > "$f"; done
           cp ci/budget/BudgetProbeTests.swift Tests/LoomToolsPortableTests/
           cat > "$RUNNER_TEMP/b/run.sh" <<'SH'
           side="$1"; C="$RUNNER_TEMP/b"
