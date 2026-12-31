@@ -183,6 +183,14 @@ def scenario():
         # A click elsewhere closes the open row.
         input_("click", info[1] + info[3] * 0.7, info[2] + info[4] * 0.4)
         time.sleep(1)
+    say("== the same row with the mouse")
+    drag = subprocess.Popen([INPUT, "drag", str(row[0]), str(row[1]), "-200", "2500"])
+    time.sleep(2.2)
+    shot("mouse-1-held")
+    drag.wait(timeout=30)
+    time.sleep(2)
+    shot("mouse-2-rest")
+    input_("click", info[1] + info[3] * 0.7, info[2] + info[4] * 0.4)
     (SHOTS / "tree-after.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
 
     say("== chat and field")

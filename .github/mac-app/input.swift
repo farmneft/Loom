@@ -55,10 +55,19 @@ case "swipe":
     // input swipe x y dx holdms: two fingers sideways, no momentum, the fingers lift after holdms
     let at = point(), dx = number(3)
     mouse(.mouseMoved, at)
-    wheel(0, 0, phase: 1, momentum: 0, at: at)
-    for _ in 0 ..< 24 { wheel(dx / 24, 0, phase: 2, momentum: 0, at: at); pause(4) }
+    // A trackpad's "began" already carries movement, and a row only takes a swipe that starts sideways.
+    wheel(dx / 24, 0, phase: 1, momentum: 0, at: at)
+    for _ in 0 ..< 23 { wheel(dx / 24, 0, phase: 2, momentum: 0, at: at); pause(4) }
     pause(number(4))
     wheel(0, 0, phase: 4, momentum: 0, at: at)
+case "drag":
+    // input drag x y dx holdms: the same movement with the mouse button down
+    let from = point(), dx = number(3)
+    mouse(.mouseMoved, from)
+    mouse(.leftMouseDown, from)
+    for i in 1 ... 24 { mouse(.leftMouseDragged, CGPoint(x: from.x + dx * Double(i) / 24, y: from.y)) }
+    pause(number(4))
+    mouse(.leftMouseUp, CGPoint(x: from.x + dx, y: from.y))
 case "scroll":
     let at = point(), dx = number(3), dy = number(4), hold = args.count > 5
     mouse(.mouseMoved, at)
