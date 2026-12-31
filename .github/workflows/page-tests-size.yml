@@ -1,0 +1,79 @@
+name: Page tests size
+on:
+  push:
+    branches: ['ci-mac-page-tests-size*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 330
+    steps:
+      - name: App (public, sparse, only its Rust)
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse -b loom https://github.com/TelegramMessenger/telegram-macos.git app
+          cd app
+          git sparse-checkout set rust core-xprojects packages/ChatExportUI/Sources/ChatExport/Templates
+          git log -1 --format='app %H'
+      # This commit takes the place of the app's Loom submodule; the app's sources are not changed.
+      - uses: actions/checkout@v4
+        with:
+          path: app/packages/Loom
+      - run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.100.0 aarch64-apple-darwin x86_64-apple-darwin
+      - name: Sizes of the app's library (as rust/app/build.sh builds it)
+        working-directory: app/rust/app
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/sizes.tsv"
+          printf 'library\tarch\tfeature\tbytes\tstripped\tgzip\n' > "$report"
+          measure() { # name arch feature file
+            cp "$4" "$RUNNER_TEMP/lib.dylib"
+            bytes=$(stat -f %z "$RUNNER_TEMP/lib.dylib")
+            strip -x "$RUNNER_TEMP/lib.dylib"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$bytes" "$(stat -f %z "$RUNNER_TEMP/lib.dylib")" "$(gzip -9 -c "$RUNNER_TEMP/lib.dylib" | wc -c | tr -d ' ')" | tee -a "$report"
+          }
+          for architecture in arm64 x86_64; do
+            case $architecture in
+              arm64) target=aarch64-apple-darwin; oldest=11.0 ;;
+              x86_64) target=x86_64-apple-darwin; oldest=10.13 ;;
+            esac
+            for feature in none page-tests language-server; do
+              case $feature in
+                none) extra= ;;
+                page-tests) extra='--features loom-bridge/page-tests' ;;
+                language-server) extra='--features developer-cli' ;;
+              esac
+              # The app's own build: telegram-rust as a dylib.
+              MACOSX_DEPLOYMENT_TARGET=$oldest cargo +1.100.0 rustc --manifest-path Cargo.toml --target-dir ../target \
+                --package telegram-rust --lib --crate-type cdylib --release --target $target $extra \
+                -- -C link-arg=-Wl,-install_name,@rpath/libloom_bridge.dylib
+              measure app $architecture $feature ../target/$target/release/libtelegram_rust.dylib
+            done
+          done
+          git -C ../.. status --short rust | head
+      - name: Sizes of loom-bridge alone (kept even if the app does not build against this Loom)
+        if: always()
+        working-directory: app/packages/Loom/rust
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/sizes.tsv"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            for feature in none page-tests language-server; do
+              extra=; [ $feature = none ] || extra="--features $feature"
+              MACOSX_DEPLOYMENT_TARGET=11.0 cargo +1.100.0 rustc -p loom-bridge --lib --crate-type cdylib --release --locked --target $target $extra
+              cp target/$target/release/libloom_bridge.dylib "$RUNNER_TEMP/lib.dylib"
+              bytes=$(stat -f %z "$RUNNER_TEMP/lib.dylib")
+              strip -x "$RUNNER_TEMP/lib.dylib"
+              printf 'bridge\t%s\t%s\t%s\t%s\t%s\n' "${target%%-*}" "$feature" "$bytes" "$(stat -f %z "$RUNNER_TEMP/lib.dylib")" "$(gzip -9 -c "$RUNNER_TEMP/lib.dylib" | wc -c | tr -d ' ')" | tee -a "$report"
+            done
+          done
+      - name: Table
+        if: always()
+        run: cat "$RUNNER_TEMP/sizes.tsv" | column -t
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-tests-size
+          path: ${{ runner.temp }}/sizes.tsv
