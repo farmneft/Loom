@@ -1,0 +1,42 @@
+name: Shot compare
+on:
+  push:
+    branches: ['ci-mac-shot-compare*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - name: App pages (public, sparse)
+        run: |
+          git init -q ../app && cd ../app
+          git remote add origin https://github.com/TelegramMessenger/telegram-macos.git
+          git sparse-checkout init --no-cone
+          printf '%s\n' '*.loom' '*.json' '*.strings' 'tools/loom/theme/*' > .git/info/sparse-checkout
+          git fetch -q --depth 1 --filter=blob:none origin a2931777608391d09f5874dec45c377d2ca702ed
+          git checkout -q FETCH_HEAD
+          git log -1 --format='app %H'
+      - run: cp ci/shot-compare/ShotProbeTests.swift Tests/LoomUITests/
+      - run: bash Scripts/build-rust.sh
+      - run: cargo build --release --locked --manifest-path Devkit/gpui/Cargo.toml --features desktop-tools --bin loom-tools --target-dir "$PWD/target-desktop"
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - run: bash ci/shot-compare/run.sh
+      - name: Summary
+        if: always()
+        run: |
+          { echo '| picture | difference |'; echo '|---|---|'; sed 's/^/| /; s/\t/ | /; s/$/ |/' "$RUNNER_TEMP/shot/diff.tsv"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shot-compare
+          path: |
+            ${{ runner.temp }}/shot/index.html
+            ${{ runner.temp }}/shot/diff.tsv
+            ${{ runner.temp }}/shot/swift/**
+            ${{ runner.temp }}/shot/rust/**
+            ${{ runner.temp }}/shot/log/**
