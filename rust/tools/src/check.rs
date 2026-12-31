@@ -423,6 +423,8 @@ pub struct Environment {
     pub invoke: Option<loom_compiler::Value>,
     /// The host's own pure functions, for a call that no scenario mocks.
     pub functions: Option<HostFunctions>,
+    /// The text of the screen under test, when it is not the one on disk.
+    pub source: Option<String>,
 }
 
 impl Default for Environment {
@@ -437,6 +439,7 @@ impl Default for Environment {
             themes: Arc::default(),
             invoke: None,
             functions: None,
+            source: None,
         }
     }
 }

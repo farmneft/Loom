@@ -150,19 +150,26 @@ pub(super) fn call(
     Some(match request.string("operation")? {
         "test" => test(request, questions),
         "contractTest" => contract(request),
-        "measureBudget" => budget(request),
+        "measureBudget" => budget(request, questions),
         _ => return None,
     })
 }
 
-/// The tests beside one screen or in a folder. With `host`, the id of an open page, the pure
-/// functions that no scenario mocks are asked of it.
-fn test(request: &Value, questions: &Sender<Question>) -> Result<String, String> {
+/// What a page is run with: `source` stands in for the screen on disk, and with `host`, the id of
+/// an open page, the pure functions that no scenario mocks are asked of it.
+fn running(request: &Value, questions: &Sender<Question>) -> Result<Environment, String> {
     let mut env = environment(request)?;
+    env.source = request.string("source").map(str::to_owned);
     env.functions = request
         .integer("host")
         .and_then(|page| u64::try_from(page).ok())
         .map(|page| functions(questions, page));
+    Ok(env)
+}
+
+/// The tests beside one screen or in a folder.
+fn test(request: &Value, questions: &Sender<Question>) -> Result<String, String> {
+    let mut env = running(request, questions)?;
     env.invoke = request
         .contains("invoke")
         .then(|| request.field("invoke").clone());
@@ -190,10 +197,10 @@ fn contract(request: &Value) -> Result<String, String> {
 }
 
 /// What a page costs in one scenario, against its budget.
-fn budget(request: &Value) -> Result<String, String> {
+fn budget(request: &Value, questions: &Sender<Question>) -> Result<String, String> {
     let (mut report, passed) = loom_tools::runner::budget::measure(
         Path::new(field(request, "path")?),
-        &environment(request)?,
+        &running(request, questions)?,
         request.string("scenario").unwrap_or("default"),
     )?;
     report.set("passed", Value::Bool(passed));
@@ -267,6 +274,23 @@ mod tests {
         assert!(!asked.is_empty());
         assert!(asked.iter().all(|&thread| thread == std::thread::current().id()));
         assert!(!passed(None).0);
+
+        let ask = |fields: [(&str, Value); 4]| {
+            let mut input = String::new();
+            loom_compiler::json::write_value(&object(fields), &mut input);
+            let answer = crate::language_server::request(0, input.as_bytes());
+            let answer = crate::find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(answer[0], 0, "{}", String::from_utf8_lossy(&answer[1..]));
+        };
+        PRICED_ON.lock().unwrap().clear();
+        let file = folder.join("card.loom");
+        ask([
+            ("operation", Value::string("measureBudget")),
+            ("path", Value::string(file.to_str().unwrap())),
+            ("libraries", libraries.clone()),
+            ("host", Value::Int(page as i64)),
+        ]);
+        assert!(!PRICED_ON.lock().unwrap().is_empty());
     }
 
     #[test]

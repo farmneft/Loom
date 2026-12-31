@@ -189,7 +189,10 @@ fn run_file<'a>(
         }
     };
     let env = runner.env;
-    let source = read(&screen)?;
+    let source = match &env.source {
+        Some(source) => source.clone(),
+        None => read(&screen)?,
+    };
     let text = source.trim_start_matches('\u{feff}');
     let libraries = registry(&screen, env).map_err(|e| (1, e))?;
     let registry = libraries.as_ref();
