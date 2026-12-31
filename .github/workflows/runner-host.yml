@@ -1,0 +1,25 @@
+name: Runner host
+on:
+  push:
+    branches: ['ci-mac-runner-host*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            rust/target
+            ~/.cargo/registry
+          key: tools-compare-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash Scripts/build-rust.sh
+      # Every target, Agent/ and Developer/ among them, which Linux does not compile.
+      - run: set -o pipefail; swift build --build-tests 2>&1 | tee build.log | grep -E "error:|Build complete" | sort -u | head -60
+      - run: swift test --skip-build --filter RunnerHostFunctionTests 2>&1 | grep -E "Test Case|error:|Executed" | cut -c1-1500
+      - run: cargo test --locked -p loom-bridge --features page-tests --lib language_server --manifest-path rust/Cargo.toml 2>&1 | grep -E "error|test result|panicked"
