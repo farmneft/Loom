@@ -8,6 +8,9 @@ extension LoomAgentTools {
         return LoomUIContext(theme: theme, localize: host.context.localize)
     }
 
+    /// Where a screen with no file of its own stands for the runner: nothing is beside it.
+    func screenPlace(_ id: String) -> URL { URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(id + ".loom") }
+
     func preview(_ document: Document, _ scenario: LoomScenario, _ dark: Bool) throws -> LoomPreviewCheck {
         let context = previewContext(dark)
         let started = ProcessInfo.processInfo.systemUptime
@@ -41,12 +44,11 @@ extension LoomAgentTools {
             }
         }
         if let fixture = file?.deletingPathExtension().appendingPathExtension("test.loom"), FileManager.default.fileExists(atPath: fixture.path) {
-            let report = try tools.test(fixture: fixture, document: candidate, registry: registry, trust: host.overrideTrust,
-                                        context: { self.previewContext($0.theme == "dark") })
+            let report = try tools.runnerTest(fixture: fixture, source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude)
             tested = report.tests.count
             failures += report.tests.compactMap { test in test.error.map { test.name + ": " + $0 } }
         }
-        let budget = try tools.measureBudget(candidate, file: file, scenario: scenario, registry: registry, trust: host.overrideTrust, preview: previewContext(scenario.theme == "dark"))
+        let budget = try tools.runnerBudget(screen: file ?? screenPlace(id), source: after, registry: registry, trust: host.overrideTrust, prelude: fullPrelude)
         failures += budget["regressions"] as? [String] ?? []
         return ["budget": budget, "passed": failures.isEmpty, "failures": Array(failures.prefix(10)), "tests": tested, "previews": results]
     }

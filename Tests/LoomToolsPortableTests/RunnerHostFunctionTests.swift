@@ -38,5 +38,17 @@ final class RunnerHostFunctionTests: XCTestCase {
         XCTAssertEqual(try passed(), 1)
         XCTAssertEqual(Set(asked), ["7"])
         withExtendedLifetime(host) {}
+
+        // The same through the developer tools, on a text that is not the one on disk.
+        asked = []
+        let tools = LoomDeveloperTools()
+        let source = "import shop\nText(shop.price(\"7\") + \"!\").id(\"price\")"
+        let report = try tools.runnerTest(fixture: test, source: source, registry: libraries)
+        XCTAssertEqual(report.passed, 0)
+        XCTAssertEqual(report.tests.first?.error?.contains("$7!"), true, report.summary)
+        XCTAssertEqual(Set(asked), ["7"])
+        let budget = try tools.runnerBudget(screen: folder.appendingPathComponent("card.loom"), source: source, registry: libraries)
+        XCTAssertEqual(budget["kind"] as? String, "screen")
+        XCTAssertNotNil(budget["regressions"] as? [String])
     }
 }
