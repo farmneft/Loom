@@ -1166,7 +1166,7 @@ pub(crate) mod tests {
         assert!(answer(request, Some(&w.0)));
     }
 
-    fn opening() -> Vec<u8> { opening_flags(0) }
+    pub(crate) fn opening() -> Vec<u8> { opening_flags(0) }
 
     fn opening_flags(flags: i64) -> Vec<u8> { opening_mode(flags, false) }
 

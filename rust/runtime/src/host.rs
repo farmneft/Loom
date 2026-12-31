@@ -111,6 +111,11 @@ pub trait PureHost: Sync {
     }
 
     fn reply(&self, name: &str, values: Values<'_>, args: &[Value]) -> Result<Option<Input<'_>>>;
+
+    /// A reply made on the spot, as the packet a page's host answers with. It comes before `reply`.
+    fn packet(&self, _name: &str, _values: Values<'_>, _args: &[Value]) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
 }
 
 pub trait SourceHost: Sync {
@@ -733,6 +738,12 @@ impl<'a> Hosts<'a> {
             if arguments_match(&doc.constants, arena, reply.arguments, args)? {
                 return reply.value.value(&doc.constants, arena);
             }
+        }
+        if let Some(host) = self.environment.as_deref().and_then(|env| env.pure)
+            && let Some(packet) = host.packet(name, Values { constants: &doc.constants, arena }, args)?
+        {
+            return crate::session::packet::page(&packet, |input| input.value(&doc.constants, arena))
+                .ok_or(Error::InvalidReference)?;
         }
         if let Some(host) = self.environment.as_deref().and_then(|env| env.pure)
             && let Some(input) = host.reply(

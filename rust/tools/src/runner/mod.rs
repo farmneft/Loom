@@ -118,6 +118,7 @@ struct Prepared<'a> {
     themes: Arc<[(String, Decoded)]>,
     journal: Option<std::rc::Rc<run::Log>>,
     invoke: Option<Value>,
+    host_functions: Option<crate::check::HostFunctions>,
     simulate_mocks: bool,
     observer: Option<screen::Observer>,
 }
@@ -481,6 +482,7 @@ impl<'a> Runner<'a> {
             themes: self.env.themes.clone(),
             journal: None,
             invoke: self.env.invoke.clone(),
+            host_functions: self.env.functions.clone(),
             simulate_mocks: false,
             observer: None,
         })

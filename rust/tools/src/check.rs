@@ -407,6 +407,10 @@ pub mod discovery;
 pub use discovery::input_files;
 use discovery::{is_sidecar, sidecar_screen, groups};
 
+/// Answers a pure function that the program hosting a run implements, as the packet a page's host
+/// answers with.
+pub type HostFunctions = Arc<dyn Fn(&str, &[loom_compiler::Value]) -> Option<Vec<u8>> + Send + Sync>;
+
 pub struct Environment {
     pub strings: std::collections::HashMap<String, String>,
     pub modules: BTreeMap<String, String>,
@@ -417,6 +421,8 @@ pub struct Environment {
     pub themes: Arc<[(String, crate::theme_export::Decoded)]>,
     /// What a test run passes to the page's `invoke` handler before the scenario plays.
     pub invoke: Option<loom_compiler::Value>,
+    /// The host's own pure functions, for a call that no scenario mocks.
+    pub functions: Option<HostFunctions>,
 }
 
 impl Default for Environment {
@@ -430,6 +436,7 @@ impl Default for Environment {
             fonts: Fonts::Fixed,
             themes: Arc::default(),
             invoke: None,
+            functions: None,
         }
     }
 }

@@ -316,7 +316,7 @@ impl Screen<'_> {
             } else if let Some(v) = script {
                 values.push(v);
                 Some(values.len() - 1)
-            } else if source || name == "time.media" {
+            } else if source || name == "time.media" || p.host_functions.is_some() {
                 None
             } else if name.starts_with("format.")
                 || name.starts_with("text.")
@@ -344,6 +344,7 @@ impl Screen<'_> {
                 host.text_queries(),
                 host.image_dimensions(),
                 dark,
+                p.host_functions.as_ref(),
             );
             let bindings = functions
                 .iter()

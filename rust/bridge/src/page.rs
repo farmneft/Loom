@@ -2579,6 +2579,14 @@ pub fn with_page_snapshot<T>(
     Some(work(live.page.snapshot().ok()?))
 }
 
+/// The host callback of an open page, to put the runner's questions to it.
+#[cfg(feature = "page-tests")]
+pub(crate) fn asker(id: u64) -> Option<host::Asker> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    Some(guard.as_ref()?.metrics.hosted.as_ref()?.asker)
+}
+
 pub fn with_detached_page<T>(
     id: u64,
     work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,

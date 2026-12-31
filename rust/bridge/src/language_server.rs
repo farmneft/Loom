@@ -219,7 +219,10 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             }
         } else {
             std::thread::scope(|scope| {
-                std::thread::Builder::new()
+                // The runner's questions to the host's page are answered here, on the caller's thread.
+                #[cfg(feature = "page-tests")]
+                let (questions, asked) = std::sync::mpsc::channel::<runs::Question>();
+                let worker = std::thread::Builder::new()
                     .stack_size(16 << 20)
                     .spawn_scoped(scope, move || {
                         use loom_compiler::language::Fields;
@@ -254,7 +257,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                             return Some(matches(&request));
                         }
                         #[cfg(feature = "page-tests")]
-                        if let Some(result) = runs::call(&request) {
+                        if let Some(result) = runs::call(&request, &questions) {
                             return Some(result);
                         }
                         #[cfg(feature = "language-server")]
@@ -262,9 +265,11 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         #[cfg(not(feature = "language-server"))]
                         None
                     })
-                    .ok()?
-                    .join()
-                    .ok()?
+                    .ok()?;
+                // Ends when the runner has dropped its end of the channel.
+                #[cfg(feature = "page-tests")]
+                asked.into_iter().for_each(runs::Question::answer);
+                worker.join().ok()?
             })?
         };
         let (status, body) = match result {

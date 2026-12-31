@@ -100,6 +100,24 @@ public class LoomRule {
     public func cancelScheduledActions() { pageSession?.cancelScheduledActions() }
 }
 
+/// A page with nothing on it, for the Rust runner in this process to ask about the pure functions
+/// written in Swift. The runner asks on the thread that made the request.
+public final class LoomFunctionHost: LoomRule {
+    private let registry: LoomLibraries
+
+    public init(libraries: LoomLibraries) {
+        registry = libraries
+        let blank = Document(title: "", state: [], linked: [], actions: [], nodes: [Node(kind: .spacer)], root: 0,
+                             functions: [], handlers: [], sources: [], meta: [:], vectors: [])
+        super.init(blank, blank, nil, [:], nil, .app, nil)
+    }
+
+    /// What a `test` request names as its `host`; nil if the page did not open.
+    public var id: UInt64? { pageSession?.handle?.id }
+
+    fileprivate override func answer(_ name: String, _ args: [Value]) -> Value? { registry.callPure(name, args) }
+}
+
 public final class LoomTestPage: LoomRule {
     public let libraries: LoomLibraries?
     public let trust: LoomTrust
