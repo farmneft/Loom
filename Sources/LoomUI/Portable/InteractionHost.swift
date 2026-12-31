@@ -75,13 +75,12 @@ extension LoomInteractionHost {
         concealElement(held, id: id)
     }
 
-    func interactionSnapshot(id: String, scale: CGFloat? = nil) -> LoomPixelImage? {
+    func interactionSnapshot(id: String) -> LoomPixelImage? {
         guard let element = interactionElement(id) else { return nil }
-        var picture = interactionPicture(of: element)
-        if scale != nil, case .contents = picture { picture = .drawn }
+        let picture = interactionPicture(of: element)
         guard !sequence(first: element, next: \.parent).contains(where: { $0.style.preventsCapture }) else { return nil }
         return picture.image {
-            LoomInteractionCanvas(interactionFrame(element), scale: scale ?? interactionScale).flatMap { drawnPicture(of: element, on: $0) }
+            LoomInteractionCanvas(interactionFrame(element), scale: interactionScale).flatMap { drawnPicture(of: element, on: $0) }
         }
     }
 
@@ -106,6 +105,6 @@ public extension LoomView {
         }
         #endif
         prepareRenderedImage()
-        return interactionSnapshot(id: id, scale: scale)
+        return interactionSnapshot(id: id)
     }
 }
