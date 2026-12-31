@@ -1,0 +1,6 @@
+# Settings pages from packages/FeatureScreensUI (telegram-macos #9010): open, scroll, close, open again.
+open settings
+open settings/folders
+scroll-at 0.65 0.6 -300
+back
+open settings/folders

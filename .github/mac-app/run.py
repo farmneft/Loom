@@ -1,9 +1,10 @@
 # Starts the built app on the offline sample account, drives its window and takes pictures.
-import json, os, pathlib, re, shutil, subprocess, sys, time
+import json, os, pathlib, re, shlex, shutil, subprocess, sys, time
 
 ROOT = pathlib.Path.cwd()
 LABEL = sys.argv[1]
-THEME = sys.argv[2] if len(sys.argv) > 2 else "day"
+THEME = sys.argv[2]
+STEPS = sys.argv[3]
 SHOTS = pathlib.Path("/Users/runner/shots") / LABEL / THEME
 SHOTS.mkdir(parents=True, exist_ok=True)
 TEMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / f"run-{LABEL}-{THEME}"
@@ -16,6 +17,7 @@ BUILT = pathlib.Path(os.environ["DD"]) / "Build/Products/Debug/Telegram.app"
 INPUT = str(TEMP / "input")
 PROFILE = "ci"
 report = open(SHOTS / "report.txt", "w")
+missing = 0
 
 
 def say(*parts):
@@ -121,25 +123,59 @@ def swipe(name, row, dx):
         movie.kill()
 
 
-def glass():
+def element_point(text):
+    """The middle of the shortest visible element that holds the text."""
+    found = [e for e in elements() if text in e.get("text", "")]
+    if not found:
+        return None
+    return screen_point(min(found, key=lambda e: len(e["text"]))["frame"])
+
+
+def at(x, y):
+    """A point given in fractions of the window."""
     info = window()
-    listing = (info[1] + 160, info[2] + info[4] * 0.6)
-    shot("list-top")
-    input_("scroll", *listing, 0, -240)
-    time.sleep(2)
-    shot("list-scrolled")
-    for name, peer in (("long-chat", 7780000), ("message-lab", (1 << 32) + 7770100)):
-        say(tgdev("open", f"chat:{peer}")[1][:200])
-        time.sleep(4)
-        shot(f"{name}-end")
-        input_("scroll", info[1] + info[3] * 0.65, info[2] + info[4] * 0.5, 0, 500)
+    return info[1] + info[3] * float(x), info[2] + info[4] * float(y)
+
+
+def steps():
+    global missing
+    lines = (ROOT / ".github/mac-app/steps" / f"{STEPS}.txt").read_text().splitlines()
+    lines = [shlex.split(line) for line in lines if line.strip() and not line.startswith("#")]
+    for number, (command, *args) in enumerate(lines, 1):
+        say("== step", number, command, *args)
+        if command in ("open", "back", "close", "key"):
+            code, text = tgdev(command, *args)
+            missing += bool(code)
+            say(text[:200])
+        elif command in ("click", "right-click", "swipe"):
+            point = element_point(args[0])
+            if not point:
+                missing += 1
+                say("NOT FOUND:", args[0])
+            elif command == "swipe":
+                input_("swipe", *point, args[1], 1500)
+            elif command == "right-click":
+                say(tgdev("click", "--right", "--point", f"{point[0] - window()[1]},{point[1] - window()[2]}")[1][:200])
+            else:
+                input_("click", *point)
+        elif command == "click-at":
+            input_("click", *at(*args))
+        elif command == "scroll-at":
+            input_("scroll", *at(*args[:2]), 0, args[2])
+        elif command == "type":
+            input_("type", args[0])
+        elif command == "wait":
+            time.sleep(float(args[0]))
+        else:
+            sys.exit("unknown step " + command)
         time.sleep(2.5)
-        shot(f"{name}-scrolled")
+        shot(f"{number:02d}-{command}")
+        (SHOTS / f"{number:02d}-{command}-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
 
 
 def scenario():
-    if "swipe" not in LABEL:
-        return glass()
+    if STEPS != "swipe":
+        return steps()
     info = window()
     row = row_point("Message Lab") or (info[1] + 160, info[2] + 180)
     for name, dx in (("left", -200), ("right", 200)):
@@ -197,7 +233,7 @@ try:
     (SHOTS / "01-tree.txt").write_text(tgdev("tree", "--limit", "4000", "--tokens", "64000")[1])
 
     scenario()
-    ok = app.poll() is None
+    ok = app.poll() is None and not missing
     say("app alive at the end:", ok)
 finally:
     if app.poll() is None:

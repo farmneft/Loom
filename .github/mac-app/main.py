@@ -110,40 +110,88 @@ def build(label):
     return code == 0
 
 
-def main():
-    if (ROOT / "scripts/prepare-share-loom.sh").exists():
-        sh("bash", "scripts/prepare-share-loom.sh")
+def edit(path, old, new):
+    """A CI-only patch; an app revision that no longer needs it is left as it is."""
+    text = (ROOT / path).read_text()
+    if old not in text:
+        return print("patch not needed:", path, old.strip()[:60], flush=True)
+    (ROOT / path).write_text(text.replace(old, new))
+
+
+def patch():
     # loom-screens and TelegramUpdateDelta are command-line tools that both make Xcode copy the
     # TelegramRust framework to one place ("Multiple commands produce"). The update helper is not needed here.
-    project = ROOT / "Telegram.xcodeproj/project.pbxproj"
-    lines = project.read_text().splitlines(keepends=True)
-    kept = [l for l in lines if l.strip() not in ("D612DE838B10E4BA857E6AA7 /* TelegramUpdateDelta in Embed Update Helper */,",
-                                                  "B06355FE9D31E7CDE8631BC8 /* PBXTargetDependency */,")]
-    assert len(lines) - len(kept) == 2, len(lines) - len(kept)
-    project.write_text("".join(kept))
+    for line in ("D612DE838B10E4BA857E6AA7 /* TelegramUpdateDelta in Embed Update Helper */,",
+                 "B06355FE9D31E7CDE8631BC8 /* PBXTargetDependency */,"):
+        edit("Telegram.xcodeproj/project.pbxproj", "\t\t\t\t" + line + "\n", "")
     # Xcode 26.6 takes this scale for a Double and will not put it in a (CGFloat, CGSize).
-    plan = ROOT / "packages/MediaDecodeXPC/Sources/MediaDecodeValidation/MediaDecodeFramePlan.swift"
-    text = plan.read_text()
-    plan.write_text(text.replace("return (scale, CGSize(width: max(1, width)", "return (CGFloat(scale), CGSize(width: max(1, width)"))
-    assert text != plan.read_text()
-    pinned = out("git", "-C", "packages/Loom", "rev-parse", "HEAD").strip()
+    edit("packages/MediaDecodeXPC/Sources/MediaDecodeValidation/MediaDecodeFramePlan.swift",
+         "return (scale, CGSize(width: max(1, width)", "return (CGFloat(scale), CGSize(width: max(1, width)")
+
+
+SUBMODULES = ["packages/Loom", "submodules/Sparkle", "submodules/libprisma", "submodules/nova", "submodules/tg_owt", "submodules/tgcalls",
+              "submodules/tinyasr", "submodules/tlottie", "third-party/twidget", "third-party/widget-sandbox", "tools/agent-harness"]
+
+
+def checkout_app(ref):
+    if out("git", "rev-parse", "HEAD").strip() == ref:
+        return
+    sh("git", "fetch", "-q", "--depth", "1", "origin", ref)
+    sh("git", "checkout", "-q", "-f", ref)
+    sh("git", "submodule", "update", "--init", "--recursive", "--depth", "1", "--jobs", "6", *SUBMODULES)
+
+
+def entries():
+    """label app-commit|- loom-repo|pinned loom-ref|- steps"""
+    for line in revisions():
+        if len(line) != 5:
+            sys.exit("expected 'label app repo ref steps', got: " + " ".join(line))
+        label, app, repo, ref, steps = line
+        yield label, os.environ["APP_REF"] if app == "-" else app, repo, ref, steps
+
+
+def loom_has_8159():
+    lens = ROOT / "packages/Loom/rust/render/src/software/lens.rs"
+    return not lens.exists() or "#[inline(never)]\nfn aberrate_loops" in lens.read_text() or "fn aberrate_fast" not in lens.read_text()
+
+
+def checkout_loom(app, repo, ref):
+    checkout_app(app)
+    if repo == "pinned":
+        sh("git", "submodule", "update", "--init", "--depth", "1", "-f", "packages/Loom")
+    else:
+        sh("git", "-C", "packages/Loom", "fetch", "-q", f"https://github.com/{repo}.git", ref)
+        sh("git", "-C", "packages/Loom", "checkout", "-q", "-f", "FETCH_HEAD")
+
+
+def main():
+    plan = list(entries())
+    # Both sides of a comparison get one compiler. The app's own pin works only if every Loom has #8159.
+    native = True
+    for label, app, repo, ref, steps in plan:
+        checkout_loom(app, repo, ref)
+        native = native and loom_has_8159()
+    toolchain = ROOT / "rust/rust-toolchain.toml"
     failed = False
-    for entry in revisions():
-        label = entry[0]
-        if entry[1] == "pinned":
-            sh("git", "-C", "packages/Loom", "checkout", "-q", "-f", pinned)
-        else:
-            sh("git", "-C", "packages/Loom", "fetch", "-q", f"https://github.com/{entry[1]}.git", entry[2])
-            sh("git", "-C", "packages/Loom", "checkout", "-q", "-f", "FETCH_HEAD")
-        print(label, out("git", "-C", "packages/Loom", "log", "-1", "--format=%H %cI %s"), flush=True)
+    for label, app, repo, ref, steps in plan:
+        checkout_loom(app, repo, ref)
+        patch()
+        if (ROOT / "scripts/prepare-share-loom.sh").exists():
+            sh("bash", "scripts/prepare-share-loom.sh")
+        if not native:
+            toolchain.write_text(re.sub(r'(?m)^channel = .*', 'channel = "1.100.0"', toolchain.read_text()))
+        what = f"{label} app {app[:12]} loom " + out("git", "-C", "packages/Loom", "log", "-1", "--format=%H %cI").strip()
+        what += " rustc " + re.search(r'(?m)^channel = "(.*)"', toolchain.read_text()).group(1)
+        print(what, flush=True)
+        with open(SHOTS / "revisions.txt", "a") as handle:
+            handle.write(what + "\n")
         # The app's lock file fits the Loom it pins; another Loom can add or drop crates.
         sh("cargo", "metadata", "--format-version", "1", cwd="rust", stdout=subprocess.DEVNULL)
-        print(out("git", "diff", "--stat", "--", "rust/Cargo.lock"), flush=True)
         if not build(label):
             failed = True
             continue
-        for theme in (("day",) if "swipe" in label else ("day", "night")):
-            if subprocess.run([sys.executable, "-I", ".github/mac-app/run.py", label, theme], timeout=900).returncode:
+        for theme in (("day",) if steps == "swipe" else ("day", "night")):
+            if subprocess.run([sys.executable, "-I", ".github/mac-app/run.py", label, theme, steps], timeout=900).returncode:
                 failed = True
     sys.exit(1 if failed else 0)
 

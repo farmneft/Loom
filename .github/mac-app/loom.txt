@@ -1,2 +1,2 @@
-# label repo ref
-swipe TelegramMessenger/Loom rust
+# label  app-commit|-  loom-repo|pinned  loom-ref|-  steps(swipe or a file in steps/)
+native - TelegramMessenger/Loom rust glass

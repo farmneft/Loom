@@ -1,0 +1,6 @@
+# The glass of the chat list, the bars of a long chat and of a group.
+scroll-at 0.2 0.6 -240
+open chat:7780000
+scroll-at 0.65 0.5 500
+open chat:4302737396
+scroll-at 0.65 0.5 500
