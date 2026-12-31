@@ -16,21 +16,15 @@ final class PreviewCheckTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: folder) }
 
-    private func title(_ width: Int) throws -> Document {
-        try LoomCompiler.compile("VStack { Text(\"Skin name\").lineLimit(1).frame(width: \(width), height: 20).id(\"title\") }")
+    private func source(_ width: Int) -> String {
+        "VStack { Text(\"Skin name\").lineLimit(1).frame(width: \(width), height: 20).id(\"title\") }"
     }
+
+    private func title(_ width: Int) throws -> Document { try LoomCompiler.compile(source(width)) }
 
     private func check(_ document: Document) throws -> LoomPreviewCheck {
         LoomPreviewCheck(try LoomDeveloperTools().makeSession(document, scenario: LoomScenario()).view, started: ProcessInfo.processInfo.systemUptime)
     }
-
-    private func budget(_ source: String, _ scenario: LoomScenario = LoomScenario(), limits: String) throws -> [String: Any] {
-        try Data(limits.utf8).write(to: folder.appendingPathComponent("screen.budget.json"))
-        return try LoomDeveloperTools().measureBudget(LoomCompiler.compile(source), file: folder.appendingPathComponent("screen.loom"), scenario: scenario,
-                                                      registry: .standard, trust: .app)
-    }
-
-    private let generous = #"{"memoryMB": 1e9, "cpuMs": 1e9, "firstFrameMs": 1e9, "prepareMs": 1e9, "frameMs": 1e9, "hitches": 1000}"#
 
     func testOnlyNewLayoutFaultsFailAPreview() throws {
         let wide = try check(title(180)), narrow = try check(title(12))
@@ -59,7 +53,7 @@ final class PreviewCheckTests: XCTestCase {
                 return LoomUIContext(theme: theme, localize: { $0 })
             })
         }
-        let result = try LoomPreviewCheck.compareSamples(samples, themes: [("Day", .light), ("Night", .dark)])
+        let result = try LoomPreviewCheck.compareSamples(samples, source: source(12), prelude: nil, themes: [("Day", .light), ("Night", .dark)])
         XCTAssertEqual(result["passed"] as? Bool, false)
         let previews = try XCTUnwrap(result["previews"] as? [[String: Any]])
         XCTAssertEqual(previews.map { $0["theme"] as? String }, ["Day", "Night"])
@@ -70,37 +64,9 @@ final class PreviewCheckTests: XCTestCase {
             let budget = try XCTUnwrap(preview["budget"] as? [String: Any])
             XCTAssertEqual((budget["measured"] as? [String: Double])?.keys.sorted(), ["cpuMs", "firstFrameMs", "frameMs", "hitches", "memoryMB", "prepareMs"])
         }
-        XCTAssertThrowsError(try LoomPreviewCheck.compareSamples([], themes: [("Day", .light)]))
-        XCTAssertThrowsError(try LoomPreviewCheck.compareSamples(samples, themes: []))
+        XCTAssertThrowsError(try LoomPreviewCheck.compareSamples([], source: "", prelude: nil, themes: [("Day", .light)]))
+        XCTAssertThrowsError(try LoomPreviewCheck.compareSamples(samples, source: source(12), prelude: nil, themes: []))
     }
-
-    func testABudgetScrollsAndUpdatesTheScreen() throws {
-        let list = "state rows = 60\nScroll { VStack { for i in range(rows) { Text(\"Row \\(i)\").frame(height: 30) } } }.fillWidth().fillHeight()"
-        let reopened = try budget(list, limits: generous)
-        XCTAssertEqual(reopened["passed"] as? Bool, true, "\(reopened)")
-        XCTAssertEqual(reopened["scroll"] as? Bool, true)
-        XCTAssertEqual(reopened["switch"] as? String, "reopen")
-        XCTAssertEqual(reopened["samples"] as? Int, 3)
-        var scenario = LoomScenario()
-        scenario.update = ["rows": .int(2)]
-        XCTAssertEqual(try budget(list, scenario, limits: generous)["switch"] as? String, "mock update")
-        XCTAssertEqual(try budget("Text(\"Short\")", limits: generous)["scroll"] as? Bool, false)
-    }
-
-    func testABudgetOverItsLimitNamesTheReason() throws {
-        let report = try budget("Text(\"Short\")", limits: #"{"memoryMB": 1e9, "cpuMs": 1e9, "firstFrameMs": 0, "prepareMs": 1e9, "frameMs": 1e9, "hitches": 1000}"#)
-        XCTAssertEqual(report["passed"] as? Bool, false)
-        XCTAssertEqual((report["regressions"] as? [String])?.map { $0.prefix(6) }, ["firstF"])
-    }
-
-    #if os(Linux)
-    func testMemoryIsWhatTheProcessKeepsForItself() {
-        let status = "VmRSS:\t  90000 kB\nRssAnon:\t  1200 kB\nRssFile:\t  80000 kB\nVmSwap:\t   34 kB\nThreads:\t4\n"
-        XCTAssertEqual(LoomProcessLoad.privateKB(ofStatus: status), 1234)
-        XCTAssertGreaterThan(LoomProcessLoad.footprintKB(), 0)
-        XCTAssertGreaterThan(LoomProcessLoad.cpuMilliseconds(), 0)
-    }
-    #endif
 
     func testAPreviewSkinStylesTheContext() {
         let skin = LoomPreviewSkin(prelude: "let gap = 8") { context in

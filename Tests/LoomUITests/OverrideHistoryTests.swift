@@ -351,11 +351,12 @@ final class OverrideHistoryTests: XCTestCase {
     func testSkinSamplesRejectNewTruncation() throws {
         let contract = LoomComponentContract(name: "Title", family: "test", version: 1, summary: "", parameters: [], events: [:], ids: [], roles: [], sample: "")
         let source = try LoomComponentContracts.probe(contract).0
+        func prelude(_ width: Int) -> String { "component Title() { VStack { Text(\"Skin name\").lineLimit(1).frame(width: \(width)) } }" }
         let samples = try [180, 12].map { width -> (Document, (LoomTheme) -> LoomUIContext) in
-            let doc = try LoomCompiler.compile(source, prelude: "component Title() { VStack { Text(\"Skin name\").lineLimit(1).frame(width: \(width)) } }")
+            let doc = try LoomCompiler.compile(source, prelude: prelude(width))
             return (doc, { LoomUIContext(theme: $0, localize: { $0 }) })
         }
-        let result = try LoomPreviewCheck.compareSamples(samples, themes: [("Day", .light), ("Night", .dark)])
+        let result = try LoomPreviewCheck.compareSamples(samples, source: source, prelude: prelude(12), themes: [("Day", .light), ("Night", .dark)])
         XCTAssertEqual(result["passed"] as? Bool, false)
     }
 

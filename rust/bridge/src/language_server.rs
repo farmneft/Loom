@@ -27,10 +27,6 @@ use loom_tools::{demo, scenario};
 mod demo;
 
 #[cfg(not(feature = "language-server"))]
-#[path = "../../tools/src/budget/limits.rs"]
-mod budget;
-mod budgets;
-#[cfg(not(feature = "language-server"))]
 #[allow(dead_code)]
 #[path = "../../tools/src/agent/catalog.rs"]
 mod tool_catalog;
@@ -243,9 +239,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("screens") {
                             return Some(Ok(screens(request.string("root")?)));
-                        }
-                        if request.string("operation") == Some("budget") {
-                            return Some(budgets::call(&request));
                         }
                         if request.string("operation") == Some("scenario") {
                             return Some(scenarios::call(&request));

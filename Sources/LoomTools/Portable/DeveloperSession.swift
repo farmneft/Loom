@@ -87,7 +87,6 @@ public final class LoomDeveloperTools {
 
 final class LoomDeveloperSession: LoomTestScreen {
     let view: LoomView
-    private(set) var prepareMs = 0.0
     let test: LoomTestState
     var onEvent: ((String, [Value]) -> Void)?
     private let onFrame: ((LoomView) -> Void)?
@@ -96,7 +95,6 @@ final class LoomDeveloperSession: LoomTestScreen {
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
          trace: ((LoomView) throws -> Void)? = nil,
          onFrame: ((LoomView) -> Void)? = nil, willOpen: () -> Void = {}) throws {
-        let start = ProcessInfo.processInfo.systemUptime
         self.onFrame = onFrame
         var context = context
         let baseLocalize = context.localize
@@ -120,7 +118,6 @@ final class LoomDeveloperSession: LoomTestScreen {
         test.installClocks(on: view.runtime)
         try trace?(view)
         view.runtime.activateSources()
-        prepareMs = (ProcessInfo.processInfo.systemUptime - start) * 1000
         update()
     }
 

@@ -13,7 +13,8 @@ public struct LoomPreviewCheck {
         issues = LoomElementIndex(rows).validate(safeArea: view.bounds, dark: view.theme.isDark)
     }
 
-    public static func compareSamples(_ samples: [(Document, (LoomTheme) -> LoomUIContext)], themes: [(name: String, theme: LoomTheme)]) throws -> [String: Any] {
+    /// `source` and `prelude` are the text of the last sample, which the Rust runner measures against the budget.
+    public static func compareSamples(_ samples: [(Document, (LoomTheme) -> LoomUIContext)], source: String, prelude: String?, themes: [(name: String, theme: LoomTheme)]) throws -> [String: Any] {
         var reports = [[String: Any]]()
         guard !themes.isEmpty, !samples.isEmpty else { throw LoomToolError("Missing sample or themes") }
         for (name, theme) in themes {
@@ -26,10 +27,11 @@ public struct LoomPreviewCheck {
                 }
                 guard let candidate = frames.last else { throw LoomToolError("No candidate") }
                 var result = candidate.compare(with: frames.dropLast().last)
-                if let (document, makeContext) = samples.last {
+                if let (_, makeContext) = samples.last {
                     let context = makeContext(theme)
-                    let budget = try LoomDeveloperTools(trust: .user).measureBudget(document, file: nil, scenario: LoomScenario(),
-                                                                                     registry: context.libraries, trust: .user, preview: context)
+                    let place = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("loom-sample.loom")
+                    let budget = try LoomDeveloperTools(trust: .user).runnerBudget(screen: place, source: source, registry: context.libraries, trust: .user,
+                                                                                    prelude: prelude, context: { _ in context })
                     result["budget"] = budget
                     if budget["passed"] as? Bool != true { result["passed"] = false }
                 }

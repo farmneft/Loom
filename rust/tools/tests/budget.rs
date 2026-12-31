@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use loom_tools::{
     Value,
-    budget::Budget,
+    budget::{Budget, evaluate},
     json,
     protocol::Fields,
     runner::{Fonts, budget::command},
@@ -160,4 +160,93 @@ fn budget_reads_the_library_beside_the_screen() {
         assert!(report.field("measured").field(name).as_double().is_some());
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_page_has_the_limits_of_its_presentation_and_its_file_replaces_the_named_ones() {
+    let limits = |presentation: &str, text: Option<&str>| {
+        Budget::parse(presentation, "page.budget.json", text.map(str::as_bytes))
+            .unwrap()
+            .limits
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    let expected = |values: [f64; 6]| {
+        NAMES
+            .iter()
+            .zip(values)
+            .map(|(&name, value)| (name.to_owned(), value))
+            .collect::<Vec<_>>()
+    };
+    let screen = expected([200., 100., 33.34, 1., 32., 50.]);
+    let compact = expected([80., 50., 33.34, 1., 12., 25.]);
+    assert_eq!(limits("screen", None), screen);
+    assert_eq!(limits("custom", None), screen);
+    for presentation in ["modal", "popover", "sheet"] {
+        assert_eq!(limits(presentation, None), compact);
+    }
+    assert_eq!(
+        limits("sheet", Some(r#"{"cpuMs":40.5,"hitches":2,"memoryMB":0}"#)),
+        expected([40.5, 50., 33.34, 2., 0., 25.])
+    );
+}
+
+#[test]
+fn a_limits_file_that_is_not_numbers_is_refused() {
+    let costs = Budget::parse(
+        "screen",
+        "page.budget.json",
+        Some(br#"{"cpuMs":40.5,"cost":{"views":10,"layers":4.5,"workPerFrame":8}}"#),
+    )
+    .unwrap();
+    assert_eq!(costs.costs.len(), 3);
+    assert_eq!(costs.source.as_deref(), Some("page.budget.json"));
+    let plain = Budget::parse("screen", "page.budget.json", Some(br#"{"cpuMs":10}"#)).unwrap();
+    assert_eq!(plain.source, None);
+    let long = format!("{}{{}}", " ".repeat(4096));
+    for text in [
+        "",
+        r#"{"unknown":1}"#,
+        r#"{"memoryMB":-1}"#,
+        r#"{"hitches":0.5}"#,
+        r#"{"frameMs":1e309}"#,
+        r#"{"cpuMs":"12"}"#,
+        r#"{"cpuMs":true}"#,
+        r#"{"cost":{"blurs":false}}"#,
+        r#"{"cost":{"unknown":1}}"#,
+        r#"{"cost":true}"#,
+        "[]",
+        "{",
+        &long,
+    ] {
+        let root = std::env::temp_dir().join(format!("loom-budget-bad-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("page.budget.json");
+        fs::write(&file, text).unwrap();
+        assert!(Budget::load(&file, "screen").is_err(), "{text}");
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(Budget::load(&file, "screen").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_metric_is_the_upper_median_of_its_samples() {
+    let limits = [("cpuMs", 10.), ("frameMs", 5.), ("hitches", 1.), ("memoryMB", 32.)]
+        .map(|(name, limit)| (name.to_owned(), limit))
+        .into_iter()
+        .collect();
+    let samples = [
+        vec![("cpuMs", 1.), ("frameMs", 1.), ("hitches", 0.)],
+        vec![("cpuMs", 9.), ("frameMs", 2.), ("hitches", 1.)],
+        vec![("cpuMs", 10.), ("frameMs", 7.), ("hitches", 2.)],
+        vec![("cpuMs", 30.), ("frameMs", 9.)],
+    ];
+    let (measured, over) = evaluate(&limits, &samples);
+    assert_eq!(
+        measured.into_iter().collect::<Vec<_>>(),
+        [("cpuMs".to_owned(), 10.), ("frameMs".to_owned(), 7.), ("hitches".to_owned(), 1.)]
+    );
+    assert_eq!(over, ["frameMs 7.000 > 5.000", "memoryMB unavailable"]);
 }
