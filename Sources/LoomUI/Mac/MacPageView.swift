@@ -718,10 +718,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         let visible = ancestors.reduce(child.frame) { rect, ancestor in
             HostedClipPlan.clip(of: ancestor, viewports: control.clipsToScrollViewport) == nil ? rect : rect.intersection(ancestor.frame)
         }
-        guard let layer = child.layer else { return }
+        let name = LoomNativeFollow.clipMaskName
+        guard let layer = child.layer, layer.mask == nil || layer.mask?.name == name else { return }
         LoomLayerTransaction.still {
             if visible == child.frame { layer.mask = nil; return }
             let mask = layer.mask ?? CALayer()
+            mask.name = name
             mask.backgroundColor = CGColor.black
             mask.frame = visible.isNull ? .zero : convert(visible, to: child)
             layer.mask = mask
